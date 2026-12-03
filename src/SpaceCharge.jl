@@ -1,21 +1,25 @@
 module SpaceCharge
 
 using KernelAbstractions
+using Atomix
+using AbstractFFTs
 using FFTW
 using LinearAlgebra: mul!
+using AtomicAndPhysicalConstants: EPS_0, E_CHARGE
 
-include("utils.jl")
-include("mesh.jl")
-include("deposition.jl")
-include("interpolation.jl")
-include("green_functions.jl")
-include("fft/transforms.jl")
-include("solvers/free_space.jl")
+include("interface.jl")
+include("solvers/fftigf/solver.jl")
+include("solvers/fftigf/workspace.jl")
+include("solvers/fftigf/deposition.jl")
+include("solvers/fftigf/interpolation.jl")
+include("solvers/fftigf/green_functions.jl")
+include("solvers/fftigf/potential.jl")
+include("solvers/fftigf/transforms.jl")
+include("solvers/fftigf/solve.jl")
+include("solvers/gaussian/gaussian.jl")
+include("solvers/barnes_hut/barnes_hut.jl")
+include("solvers/direct/direct.jl")
 
-function __init__()
-    FFTW.set_num_threads(Threads.nthreads())
-end
-
-export Mesh3D, deposit!, clear_mesh!, interpolate_field, interpolate_field!, solve!
+export FFTIGF, GaussianSC, BarnesHutSC, DirectSC, solve!, field!, deposit!
 
 end # module SpaceCharge

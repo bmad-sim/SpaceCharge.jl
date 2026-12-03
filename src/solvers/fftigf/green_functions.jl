@@ -1,5 +1,3 @@
-using KernelAbstractions
-
 """
     potential_green_function(x, y, z)
 
@@ -15,11 +13,19 @@ This corresponds to the scalar potential.
     if r == zero(x)
         return zero(x)
     end
-    half = one(x) / 2
-    return -half * z^2 * atan(x * y / (z * r)) - half * y^2 * atan(x * z / (y * r)) -
-           half * x^2 * atan(y * z / (x * r)) + y * z * log(x + r) +
-           x * z * log(y + r) + x * y * log(z + r)
+    return _potential_atan_term(x, y, z, r) + _potential_atan_term(y, x, z, r) +
+           _potential_atan_term(z, x, y, r) + _potential_log_term(x, y, z, r) +
+           _potential_log_term(y, x, z, r) + _potential_log_term(z, x, y, r)
 end
+
+# Continuous limits of the same primitive on coordinate planes. Shifted image
+# cell corners can lie exactly on them; avoid 0*log(0) and 0*atan(0/0).
+@inline _potential_atan_term(a, b, c, r) =
+    iszero(a) ? zero(r) : -a^2 / 2 * atan(b * c / (a * r))
+# Rationalizing r+a for negative a avoids cancellation to log(0) when the
+# transverse coordinates are small. This is the same analytic primitive.
+@inline _potential_log_term(a, b, c, r) =
+    iszero(b) || iszero(c) ? zero(r) : b * c * log(a < 0 ? (b*b + c*c) / (r-a) : a+r)
 
 """
     field_green_function(x, y, z)
@@ -44,7 +50,7 @@ function get_green_function!(
     gamma::T,
     icomp::Int;
     offset::NTuple{3, T} = (zero(T), zero(T), zero(T)),
-    temp::Union{Nothing, A} = nothing
+    temp::A
 ) where {T<:AbstractFloat, A<:AbstractArray}
     isize, jsize, ksize = size(cgrn)
 
@@ -55,14 +61,12 @@ function get_green_function!(
 
     # Apply 8-point differencing to compute integrated Green's function
     # Use a temporary array to avoid read-write race condition
-    diff_temp = temp === nothing ? similar(cgrn) : temp
-    backend = get_backend(cgrn)
     differencing_kernel! = apply_8point_differencing!(backend)
-    differencing_kernel!(diff_temp, cgrn, ndrange = (isize-1, jsize-1, ksize-1))
+    differencing_kernel!(temp, cgrn, ndrange = (isize-1, jsize-1, ksize-1))
 
     # Copy differenced values back to cgrn
     cgrn_view = @view cgrn[1:isize-1, 1:jsize-1, 1:ksize-1]
-    temp_view = @view diff_temp[1:isize-1, 1:jsize-1, 1:ksize-1]
+    temp_view = @view temp[1:isize-1, 1:jsize-1, 1:ksize-1]
     cgrn_view .= temp_view
 end
 
@@ -132,15 +136,6 @@ end
     corners[i, j, k] = value * factor
 end
 
-@kernel function _parity_difference!(octant, corners)
-    i, j, k = @index(Global, NTuple)
-    # Preserve the source stencil and its operation order.
-    octant[i, j, k] = corners[i+1, j+1, k+1] - corners[i, j+1, k+1] -
-                     corners[i+1, j, k+1] - corners[i+1, j+1, k] -
-                     corners[i, j, k] + corners[i, j, k+1] +
-                     corners[i, j+1, k] + corners[i+1, j, k]
-end
-
 @kernel function _parity_reflect!(out, octant, n, comp)
     i, j, k = @index(Global, NTuple)
     # In the source layout, zero displacement is at (nx, ny, nz).
@@ -186,7 +181,7 @@ function _symmetric_green!(out, mesh, comp::Integer, work)
     backend = get_backend(out)
     _parity_corners!(backend)(work.corners, mesh.delta, mesh.gamma, Int(comp);
                              ndrange = size(work.corners))
-    _parity_difference!(backend)(work.octant, work.corners; ndrange = n)
+    apply_8point_differencing!(backend)(work.octant, work.corners; ndrange = n)
     _parity_reflect!(backend)(out, work.octant, n, Int(comp); ndrange = size(out))
     return out
 end

@@ -21,6 +21,11 @@ include("test_solvers.jl")
 include("test_solver_reference.jl")
 include("test_pruned_fft.jl")
 include("test_interpolation.jl")
+include("test_potential_fd.jl")
+include("test_potential_accuracy.jl")
+include("test_gaussian.jl")
+include("test_barnes_hut.jl")
+include("test_direct.jl")
 CUDA_AVAILABLE && include("test_gpu.jl")
 
 # Qualitative tests
@@ -32,12 +37,20 @@ CUDA_AVAILABLE && include("test_gpu.jl")
     run_solver_tests()
     run_solver_reference_tests()
     run_pruned_fft_tests()
-    run_solver_cache_reference_tests()
+    run_solver_reuse_tests()
     run_interpolation_tests()
+    run_potential_anisotropy_test()
+    run_potential_reference_tests()
+    run_potential_accuracy_tests()
+    run_gaussian_tests()
+    run_barnes_hut_tests()
+    run_direct_tests()
     
     # GPU tests only if CUDA is available
     if CUDA_AVAILABLE
         run_gpu_tests()
+        run_potential_reference_tests(CUDABackend())
+        run_solver_reuse_tests(CUDABackend())
     else
         @info "CUDA not available, skipping GPU tests"
     end
