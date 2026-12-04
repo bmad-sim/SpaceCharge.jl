@@ -34,21 +34,6 @@ repeating preparation. The caller controls when to refresh the field.
 - Arrays must have compatible precision and backend placement. Document the
   types and devices the solver supports.
 
-## Electromagnetic gather for FFTIGF
-
-`FFTIGF` can also gather the prepared magnetic field in tesla:
-
-```julia
-field!(Ex, Ey, Ez, Bx, By, Bz, solver, xt, yt, zt, beta; mask=nothing)
-```
-
-Supply the signed longitudinal `beta = v_z/c`, consistent with the `gamma`
-passed to `solve!`. The electric field remains in V/m. With
-`at_cathode=true`, the plane is at `z=0` and the mirrored charge moves at
-`-beta`. Its electric field adds to the real-charge field, while its
-magnetic contribution has the opposite velocity sign. The existing E-only
-gather is unchanged.
-
 ## Masks and input requirements
 
 `mask=nothing` includes every entry. Otherwise, `mask` is a Boolean vector
