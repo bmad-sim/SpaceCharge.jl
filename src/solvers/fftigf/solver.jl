@@ -197,7 +197,8 @@ closed solver bounds; inactive rows are zeroed without reading coordinates.
 function unsafe_field!(Ex, Ey, Ez, sc::FFTIGF, x, y, z; mask=nothing)
     isempty(x) && return (Ex, Ey, Ez)
     interpolate_kernel!(get_backend(sc.rho))(Ex, Ey, Ez, sc.efield, x, y, z,
-        sc.min_bounds, inv.(sc.delta), mask; ndrange=length(x))
+        sc.min_bounds, inv.(sc.delta), mask, nothing, nothing, nothing, nothing, nothing;
+        ndrange=length(x))
     return Ex, Ey, Ez
 end
 
@@ -229,8 +230,8 @@ function unsafe_field!(Ex, Ey, Ez, Bx, By, Bz, sc::FFTIGF{T}, x, y, z, beta;
                        mask=nothing) where T
     isempty(x) && return (Ex, Ey, Ez, Bx, By, Bz)
     scale = T(beta) / T(C_LIGHT)
-    interpolate_electromagnetic_kernel!(get_backend(sc.rho))(Ex, Ey, Ez, Bx, By, Bz, sc.efield,
-        sc._real_transverse, scale, x, y, z, sc.min_bounds, inv.(sc.delta), mask;
+    interpolate_kernel!(get_backend(sc.rho))(Ex, Ey, Ez, sc.efield, x, y, z,
+        sc.min_bounds, inv.(sc.delta), mask, Bx, By, Bz, sc._real_transverse, scale;
         ndrange=length(x))
     return Ex, Ey, Ez, Bx, By, Bz
 end
