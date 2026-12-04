@@ -41,10 +41,12 @@ CUDA_AVAILABLE && include("test_gpu.jl")
     run_potential_anisotropy_test()
     run_potential_reference_tests()
     run_potential_accuracy_tests()
+    run_electromagnetic_field_tests()
     
     # GPU tests only if CUDA is available
     if CUDA_AVAILABLE
         run_gpu_tests()
+        run_electromagnetic_field_tests(CUDABackend())
         run_unsafe_tests(CUDABackend())
         run_potential_reference_tests(CUDABackend())
         run_solver_reuse_tests(CUDABackend())

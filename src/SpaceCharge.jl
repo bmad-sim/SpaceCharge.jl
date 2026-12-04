@@ -5,7 +5,7 @@ using Atomix
 using AbstractFFTs
 using FFTW
 using LinearAlgebra: mul!
-using AtomicAndPhysicalConstants: EPS_0, E_CHARGE
+using AtomicAndPhysicalConstants: C_LIGHT, EPS_0, E_CHARGE
 
 include("interface.jl")
 include("solvers/fftigf/solver.jl")
