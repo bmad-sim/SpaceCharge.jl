@@ -21,6 +21,7 @@ mutable struct FFTIGF{T <: AbstractFloat,A <: AbstractArray{T},B <: AbstractArra
     gamma::T
     rho::A
     efield::B
+    _real_transverse::Union{Nothing,B}
     _workspace::Union{Nothing,NamedTuple}
     _deposit_workspace::Union{Nothing,Vector{Array{T,3}}}
     options::O
@@ -45,8 +46,9 @@ function FFTIGF(n::NTuple{3,Int}; T=Float64, backend=CPU(),
     rho = KernelAbstractions.zeros(backend, T, n...)
     efield = KernelAbstractions.zeros(backend, T, n..., 3)
     options = (;fft_flags, cache_green, at_cathode, field_method)
-    return FFTIGF(n, lo, hi, delta, one(T), rho, efield, nothing, nothing,
-                  options)
+    real_transverse = at_cathode ? KernelAbstractions.zeros(backend, T, n..., 2) : nothing
+    return FFTIGF(n, lo, hi, delta, one(T), rho, efield, real_transverse,
+                  nothing, nothing, options)
 end
 
 function _particle_bounds(x, y, z, mask=nothing)
@@ -194,7 +196,42 @@ closed solver bounds; inactive rows are zeroed without reading coordinates.
 """
 function unsafe_field!(Ex, Ey, Ez, sc::FFTIGF, x, y, z; mask=nothing)
     isempty(x) && return (Ex, Ey, Ez)
-    interpolate_kernel!(get_backend(sc.rho))(Ex, Ey, Ez, sc.efield, x, y, z,
-        sc.min_bounds, inv.(sc.delta), mask; ndrange=length(x))
+    interpolate_kernel!(get_backend(sc.rho))(Ex, Ey, Ez, nothing, nothing, nothing,
+        sc.efield, nothing, nothing, x, y, z, sc.min_bounds, inv.(sc.delta), mask;
+        ndrange=length(x))
     return Ex, Ey, Ez
+end
+
+"""
+    field!(Ex, Ey, Ez, Bx, By, Bz, solver::FFTIGF, x, y, z, beta; mask=nothing)
+
+Gather the prepared lab-frame electric and magnetic fields (V/m and T).
+Pass the signed longitudinal velocity `beta = v_z/c` of the bunch, consistent
+with the `gamma` used to prepare the solver. The cathode image contribution, if
+enabled, uses the opposite velocity: `E = E_real + E_image` and
+`B = (beta/c) e_z × (E_real - E_image)`. The solver uses a single
+longitudinal velocity for the entire bunch. Inactive rows receive zero in all
+six outputs without reading their coordinates.
+"""
+function field!(Ex, Ey, Ez, Bx, By, Bz, sc::FFTIGF, x, y, z, beta; mask=nothing)
+    _check_arrays(sc.rho, (x, y, z, Ex, Ey, Ez, Bx, By, Bz), mask)
+    beta isa Real && isfinite(beta) && abs(beta) <= 1 ||
+        throw(ArgumentError("beta must be finite and in [-1, 1]"))
+    return unsafe_field!(Ex, Ey, Ez, Bx, By, Bz, sc, x, y, z, beta; mask)
+end
+
+"""
+    unsafe_field!(Ex, Ey, Ez, Bx, By, Bz, solver::FFTIGF, x, y, z, beta; mask=nothing)
+
+Unchecked electromagnetic gather. In addition to the electric gather's array
+requirements, the caller supplies a finite signed `beta` in `[-1, 1]`.
+"""
+function unsafe_field!(Ex, Ey, Ez, Bx, By, Bz, sc::FFTIGF{T}, x, y, z, beta;
+                       mask=nothing) where T
+    isempty(x) && return (Ex, Ey, Ez, Bx, By, Bz)
+    scale = T(beta) / T(C_LIGHT)
+    interpolate_kernel!(get_backend(sc.rho))(Ex, Ey, Ez, Bx, By, Bz, sc.efield,
+        sc._real_transverse, scale, x, y, z, sc.min_bounds, inv.(sc.delta), mask;
+        ndrange=length(x))
+    return Ex, Ey, Ez, Bx, By, Bz
 end

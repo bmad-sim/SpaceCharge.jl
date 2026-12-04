@@ -53,22 +53,24 @@ end
     end
 end
 
-@kernel function _potential_field!(field, @Const(phi), scale)
+@kernel function _potential_field!(field, @Const(phi), scale, transverse::Val{M}) where M
     I = @index(Global, Cartesian)
     # Centered inside, second-order one-sided at physical faces. The adjacent
     # doubled-grid values are not a valid physical halo and must not be read.
     field[I, 1] = scale[1] * _potential_difference(phi, I, 1)
     field[I, 2] = scale[2] * _potential_difference(phi, I, 2)
-    field[I, 3] = scale[3] * _potential_difference(phi, I, 3)
+    if !M
+        field[I, 3] = scale[3] * _potential_difference(phi, I, 3)
+    end
 end
 
-function _field_from_potential!(mesh, w)
+function _field_from_potential!(mesh, w, field=mesh.efield, transverse=Val(false))
     dx, dy, dz = mesh.delta
     gamma = mesh.gamma
     # Phi is the rest-frame potential in volts: E_perp=gamma*E'_perp,
     # E_z=E'_z, and d/dz'=1/gamma*d/dz for the lab-frame grid spacing.
     scale = (gamma / (2dx), gamma / (2dy), inv(2gamma * dz))
-    _potential_field!(get_backend(mesh.rho))(mesh.efield, w.potential, scale;
+    _potential_field!(get_backend(mesh.rho))(field, w.potential, scale, transverse;
                                            ndrange=mesh.grid_size)
     return nothing
 end
