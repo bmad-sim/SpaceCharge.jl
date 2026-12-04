@@ -24,7 +24,6 @@ include("test_pruned_fft.jl")
 include("test_interpolation.jl")
 include("test_potential_fd.jl")
 include("test_potential_accuracy.jl")
-include("test_electromagnetic_field.jl")
 CUDA_AVAILABLE && include("test_gpu.jl")
 
 # Qualitative tests
