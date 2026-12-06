@@ -49,7 +49,7 @@ function run_gpu_tests()
             @test Array(gpu.rho) == -expected
         end
     end
-    @testset "CUDA replicated deposition workspace reuse" begin
+    @testset "CUDA privatized deposition workspace reuse" begin
         for T in (Float32, Float64)
             n = 20003
             gpu = FFTIGF((5,5,5); T, backend=CUDABackend())
@@ -74,7 +74,7 @@ function run_gpu_tests()
             @test Array(gpu.rho) == 2cpu.rho
             @test gpu._deposit_workspace === scratch
             # A small batch takes the direct path; a subsequent large batch
-            # must clear and reuse the replicated workspace correctly.
+            # must clear and reuse the partial-grid workspace correctly.
             small = map(a -> view(a, 1:3), particles)
             deposit!(gpu,small...;clear=true)
             deposit!(gpu,particles...;mask=device_mask)

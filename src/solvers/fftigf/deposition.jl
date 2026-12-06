@@ -11,8 +11,8 @@ end
     return nothing
 end
 
-@inline function _deposit_add!(rho, charge, i, j, k, replica::Int)
-    @inbounds Atomix.@atomic rho[i, j, k, replica] += charge
+@inline function _deposit_add!(rho, charge, i, j, k, partial::Int)
+    @inbounds Atomix.@atomic rho[i, j, k, partial] += charge
     return nothing
 end
 
@@ -29,7 +29,7 @@ Deposit a particle's charge onto eight neighboring nodes using CIC weights.
     particle_q,
     min_bounds,
     inv_delta;
-    use_atomic::Bool=false, replica=nothing
+    use_atomic::Bool=false, partial=nothing
 )
     ix, dx = _cell(particle_x, min_bounds[1], inv_delta[1], size(rho, 1))
     iy, dy = _cell(particle_y, min_bounds[2], inv_delta[2], size(rho, 2))
@@ -49,14 +49,14 @@ Deposit a particle's charge onto eight neighboring nodes using CIC weights.
     @inbounds begin
         if use_atomic
             # Use atomic operations for thread safety (GPU)
-            _deposit_add!(rho, charge * w_x0 * w_y0 * w_z0, ix + 1, iy + 1, iz + 1, replica)
-            _deposit_add!(rho, charge * w_x1 * w_y0 * w_z0, ix + 2, iy + 1, iz + 1, replica)
-            _deposit_add!(rho, charge * w_x0 * w_y1 * w_z0, ix + 1, iy + 2, iz + 1, replica)
-            _deposit_add!(rho, charge * w_x1 * w_y1 * w_z0, ix + 2, iy + 2, iz + 1, replica)
-            _deposit_add!(rho, charge * w_x0 * w_y0 * w_z1, ix + 1, iy + 1, iz + 2, replica)
-            _deposit_add!(rho, charge * w_x1 * w_y0 * w_z1, ix + 2, iy + 1, iz + 2, replica)
-            _deposit_add!(rho, charge * w_x0 * w_y1 * w_z1, ix + 1, iy + 2, iz + 2, replica)
-            _deposit_add!(rho, charge * w_x1 * w_y1 * w_z1, ix + 2, iy + 2, iz + 2, replica)
+            _deposit_add!(rho, charge * w_x0 * w_y0 * w_z0, ix + 1, iy + 1, iz + 1, partial)
+            _deposit_add!(rho, charge * w_x1 * w_y0 * w_z0, ix + 2, iy + 1, iz + 1, partial)
+            _deposit_add!(rho, charge * w_x0 * w_y1 * w_z0, ix + 1, iy + 2, iz + 1, partial)
+            _deposit_add!(rho, charge * w_x1 * w_y1 * w_z0, ix + 2, iy + 2, iz + 1, partial)
+            _deposit_add!(rho, charge * w_x0 * w_y0 * w_z1, ix + 1, iy + 1, iz + 2, partial)
+            _deposit_add!(rho, charge * w_x1 * w_y0 * w_z1, ix + 2, iy + 1, iz + 2, partial)
+            _deposit_add!(rho, charge * w_x0 * w_y1 * w_z1, ix + 1, iy + 2, iz + 2, partial)
+            _deposit_add!(rho, charge * w_x1 * w_y1 * w_z1, ix + 2, iy + 2, iz + 2, partial)
         else
             # Direct assignment for single-threaded CPU
             rho[ix + 1, iy + 1, iz + 1] += charge * w_x0 * w_y0 * w_z0
@@ -85,9 +85,9 @@ end
     _deposit_one!(rho, x, y, z, q, i, lo, inv_delta, mask, true)
 end
 
-# Separate charge grids distribute contended atomic updates across independent
+# Privatized deposition uses partial grids to distribute atomic updates across independent
 # addresses. Limit the scratch footprint so clearing and merging grids stay cheap.
-function _gpu_deposit_replicas(mesh, n)
+function _gpu_deposit_partial_count(mesh, n)
     ncells = length(mesh.rho)
     bytes = ncells * sizeof(eltype(mesh.rho))
     moderate = max(1, min(4, div(8 * 1024^2, bytes), div(n, 2 * ncells)))
@@ -95,47 +95,47 @@ function _gpu_deposit_replicas(mesh, n)
     return max(moderate, dense)
 end
 
-@kernel function deposit_replicated_kernel!(rho, x, y, z, q, lo, inv_delta, mask, replicas)
+@kernel function deposit_privatized_kernel!(rho, x, y, z, q, lo, inv_delta, mask, npartials)
     i = @index(Global, Linear)
     group = @index(Group, Linear)
     if _is_included(mask, i)
         @inbounds xi, yi, zi, qi = x[i], y[i], z[i], q[i]
-        replica = rem(group - 1, replicas) + 1
+        partial = rem(group - 1, npartials) + 1
         deposit_particle!(rho, xi, yi, zi, qi, lo, inv_delta;
-                          use_atomic=true, replica=replica)
+                          use_atomic=true, partial=partial)
     end
 end
 
-@kernel function _merge_deposit_replicas!(rho, scratch, ncells, replicas)
+@kernel function _merge_deposit_partials!(rho, scratch, ncells, npartials)
     i = @index(Global, Linear)
     charge = zero(eltype(rho))
-    @inbounds for r in 0:replicas-1
+    @inbounds for r in 0:npartials-1
         charge += scratch[i + r * ncells]
     end
     @inbounds rho[i] += charge
 end
 
-function _deposit_replicated!(mesh, x, y, z, q, mask, replicas)
+function _deposit_privatized!(mesh, x, y, z, q, mask, npartials)
     nx, ny, nz = size(mesh.rho)
     scratch = mesh._deposit_workspace
-    dims = (nx, ny, nz, replicas)
+    dims = (nx, ny, nz, npartials)
     if !(scratch isa typeof(mesh.efield)) || size(scratch) != dims
         scratch = similar(mesh.rho, dims)
         mesh._deposit_workspace = scratch
     end
     fill!(scratch, zero(eltype(scratch)))
     backend = get_backend(mesh.rho)
-    deposit_replicated_kernel!(backend)(scratch, x, y, z, q, mesh.min_bounds,
-        inv.(mesh.delta), mask, replicas; ndrange=length(x), workgroupsize=128)
-    _merge_deposit_replicas!(backend)(mesh.rho, scratch, length(mesh.rho), replicas;
+    deposit_privatized_kernel!(backend)(scratch, x, y, z, q, mesh.min_bounds,
+        inv.(mesh.delta), mask, npartials; ndrange=length(x), workgroupsize=128)
+    _merge_deposit_partials!(backend)(mesh.rho, scratch, length(mesh.rho), npartials;
         ndrange=length(mesh.rho), workgroupsize=256)
     return nothing
 end
 
 function deposit_gpu!(mesh, x, y, z, q, mask)
     isempty(x) && return nothing
-    replicas = _gpu_deposit_replicas(mesh, length(x))
-    replicas > 1 && return _deposit_replicated!(mesh, x, y, z, q, mask, replicas)
+    npartials = _gpu_deposit_partial_count(mesh, length(x))
+    npartials > 1 && return _deposit_privatized!(mesh, x, y, z, q, mask, npartials)
     deposit_kernel!(get_backend(mesh.rho))(mesh.rho, x, y, z, q,
         mesh.min_bounds, inv.(mesh.delta), mask;
         ndrange=length(x), workgroupsize=256)
