@@ -49,6 +49,39 @@ function run_gpu_tests()
             @test Array(gpu.rho) == -expected
         end
     end
+    @testset "CUDA replicated deposition workspace reuse" begin
+        for T in (Float32, Float64)
+            n = 4097
+            gpu = FFTIGF((5,5,5); T, backend=CUDABackend())
+            cpu = FFTIGF((5,5,5); T, fft_flags=FFTW.ESTIMATE)
+            x = T[mod(i, 3) / 2 for i in 1:n]
+            y = T[mod(i + 1, 3) / 2 for i in 1:n]
+            z = T[mod(i + 2, 3) / 2 for i in 1:n]
+            q = T[isodd(i) ? 1 : -2 for i in 1:n]
+            mask = [i % 7 != 0 for i in 1:n]
+            for a in (x,y,z,q)
+                a[.!mask] .= T(NaN)
+            end
+            particles = CuArray.((x,y,z,q))
+            device_mask = CuArray(mask)
+            bounds = ((0,0,0),(1,1,1))
+            solve!(cpu,x,y,z,q,1;mask,bounds)
+            solve!(gpu,particles...,1;mask=device_mask,bounds)
+            @test Array(gpu.rho) == cpu.rho
+            scratch = gpu._deposit_workspace
+            @test scratch !== nothing
+            deposit!(gpu,particles...;mask=device_mask,clear=false)
+            @test Array(gpu.rho) == 2cpu.rho
+            @test gpu._deposit_workspace === scratch
+            # A small batch takes the direct path; a subsequent large batch
+            # must clear and reuse the replicated workspace correctly.
+            small = map(a -> view(a, 1:3), particles)
+            deposit!(gpu,small...;clear=true)
+            deposit!(gpu,particles...;mask=device_mask)
+            @test Array(gpu.rho) == cpu.rho
+            @test gpu._deposit_workspace === scratch
+        end
+    end
     @testset "CUDA direct fields against independent reference" begin
         for T in (Float32,Float64), cathode in (false,true)
             gpu = reference_test_mesh(T,(5,6,4),10.;backend=CUDABackend(),at_cathode=cathode)

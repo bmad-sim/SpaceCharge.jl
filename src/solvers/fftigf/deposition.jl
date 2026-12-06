@@ -24,11 +24,14 @@ Deposit a particle's charge onto eight neighboring nodes using CIC weights.
     particle_q,
     min_bounds,
     inv_delta;
-    use_atomic::Bool=false
+    use_atomic::Bool=false,
+    nz=size(rho, 3),
+    zoffset=0
 )
     ix, dx = _cell(particle_x, min_bounds[1], inv_delta[1], size(rho, 1))
     iy, dy = _cell(particle_y, min_bounds[2], inv_delta[2], size(rho, 2))
-    iz, dz = _cell(particle_z, min_bounds[3], inv_delta[3], size(rho, 3))
+    iz, dz = _cell(particle_z, min_bounds[3], inv_delta[3], nz)
+    iz += zoffset
 
     # --- 4. Pre-calculate weight components ---
     w_x0 = 1 - dx
@@ -80,8 +83,55 @@ end
     _deposit_one!(rho, x, y, z, q, i, lo, inv_delta, mask, true)
 end
 
+# Separate charge grids distribute contended atomic updates across independent
+# addresses. Limit the scratch footprint so clearing and merging grids stay cheap.
+function _gpu_deposit_replicas(mesh, n)
+    ncells = length(mesh.rho)
+    bytes = ncells * sizeof(eltype(mesh.rho))
+    return max(1, min(4, div(8 * 1024^2, bytes), div(n, 2 * ncells)))
+end
+
+@kernel function deposit_replicated_kernel!(rho, x, y, z, q, lo, inv_delta, mask, nz, replicas)
+    i = @index(Global, Linear)
+    group = @index(Group, Linear)
+    if _is_included(mask, i)
+        @inbounds xi, yi, zi, qi = x[i], y[i], z[i], q[i]
+        zoffset = rem(group - 1, replicas) * nz
+        deposit_particle!(rho, xi, yi, zi, qi, lo, inv_delta;
+                          use_atomic=true, nz=nz, zoffset=zoffset)
+    end
+end
+
+@kernel function _merge_deposit_replicas!(rho, scratch, ncells, replicas)
+    i = @index(Global, Linear)
+    charge = zero(eltype(rho))
+    @inbounds for r in 0:replicas-1
+        charge += scratch[i + r * ncells]
+    end
+    @inbounds rho[i] += charge
+end
+
+function _deposit_replicated!(mesh, x, y, z, q, mask, replicas)
+    nx, ny, nz = size(mesh.rho)
+    scratch = mesh._deposit_workspace
+    dims = (nx, ny, nz * replicas)
+    if !(scratch isa typeof(mesh.rho)) || size(scratch) != dims
+        scratch = similar(mesh.rho, dims)
+        mesh._deposit_workspace = scratch
+    end
+    fill!(scratch, zero(eltype(scratch)))
+    backend = get_backend(mesh.rho)
+    deposit_replicated_kernel!(backend)(scratch, x, y, z, q, mesh.min_bounds,
+        inv.(mesh.delta), mask, nz, replicas; ndrange=length(x), workgroupsize=128)
+    _merge_deposit_replicas!(backend)(mesh.rho, scratch, length(mesh.rho), replicas;
+        ndrange=length(mesh.rho), workgroupsize=256)
+    return nothing
+end
+
 function deposit_gpu!(mesh, x, y, z, q, mask)
     isempty(x) && return nothing
+    replicas = _gpu_deposit_replicas(mesh, length(x))
+    replicas > 1 && return _deposit_replicated!(mesh, x, y, z, q, mask, replicas)
     deposit_kernel!(get_backend(mesh.rho))(mesh.rho, x, y, z, q,
         mesh.min_bounds, inv.(mesh.delta), mask;
         ndrange=length(x), workgroupsize=256)
