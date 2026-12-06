@@ -23,7 +23,7 @@ mutable struct FFTIGF{T <: AbstractFloat,A <: AbstractArray{T},B <: AbstractArra
     efield::B
     _real_transverse::Union{Nothing,B}
     _workspace::Union{Nothing,NamedTuple}
-    _deposit_workspace::Union{Nothing,Vector{Array{T,3}},A}
+    _deposit_workspace::Union{Nothing,Vector{Array{T,3}},B}
     options::O
 end
 

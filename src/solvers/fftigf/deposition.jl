@@ -6,8 +6,13 @@
 end
 
 # Only the sum is needed. Backends can specialize this update without changing CIC.
-@inline function _deposit_add!(rho, charge, i, j, k)
+@inline function _deposit_add!(rho, charge, i, j, k, ::Nothing)
     @inbounds Atomix.@atomic rho[i, j, k] += charge
+    return nothing
+end
+
+@inline function _deposit_add!(rho, charge, i, j, k, replica::Int)
+    @inbounds Atomix.@atomic rho[i, j, k, replica] += charge
     return nothing
 end
 
@@ -24,14 +29,11 @@ Deposit a particle's charge onto eight neighboring nodes using CIC weights.
     particle_q,
     min_bounds,
     inv_delta;
-    use_atomic::Bool=false,
-    nz=size(rho, 3),
-    zoffset=0
+    use_atomic::Bool=false, replica=nothing
 )
     ix, dx = _cell(particle_x, min_bounds[1], inv_delta[1], size(rho, 1))
     iy, dy = _cell(particle_y, min_bounds[2], inv_delta[2], size(rho, 2))
-    iz, dz = _cell(particle_z, min_bounds[3], inv_delta[3], nz)
-    iz += zoffset
+    iz, dz = _cell(particle_z, min_bounds[3], inv_delta[3], size(rho, 3))
 
     # --- 4. Pre-calculate weight components ---
     w_x0 = 1 - dx
@@ -47,14 +49,14 @@ Deposit a particle's charge onto eight neighboring nodes using CIC weights.
     @inbounds begin
         if use_atomic
             # Use atomic operations for thread safety (GPU)
-            _deposit_add!(rho, charge * w_x0 * w_y0 * w_z0, ix + 1, iy + 1, iz + 1)
-            _deposit_add!(rho, charge * w_x1 * w_y0 * w_z0, ix + 2, iy + 1, iz + 1)
-            _deposit_add!(rho, charge * w_x0 * w_y1 * w_z0, ix + 1, iy + 2, iz + 1)
-            _deposit_add!(rho, charge * w_x1 * w_y1 * w_z0, ix + 2, iy + 2, iz + 1)
-            _deposit_add!(rho, charge * w_x0 * w_y0 * w_z1, ix + 1, iy + 1, iz + 2)
-            _deposit_add!(rho, charge * w_x1 * w_y0 * w_z1, ix + 2, iy + 1, iz + 2)
-            _deposit_add!(rho, charge * w_x0 * w_y1 * w_z1, ix + 1, iy + 2, iz + 2)
-            _deposit_add!(rho, charge * w_x1 * w_y1 * w_z1, ix + 2, iy + 2, iz + 2)
+            _deposit_add!(rho, charge * w_x0 * w_y0 * w_z0, ix + 1, iy + 1, iz + 1, replica)
+            _deposit_add!(rho, charge * w_x1 * w_y0 * w_z0, ix + 2, iy + 1, iz + 1, replica)
+            _deposit_add!(rho, charge * w_x0 * w_y1 * w_z0, ix + 1, iy + 2, iz + 1, replica)
+            _deposit_add!(rho, charge * w_x1 * w_y1 * w_z0, ix + 2, iy + 2, iz + 1, replica)
+            _deposit_add!(rho, charge * w_x0 * w_y0 * w_z1, ix + 1, iy + 1, iz + 2, replica)
+            _deposit_add!(rho, charge * w_x1 * w_y0 * w_z1, ix + 2, iy + 1, iz + 2, replica)
+            _deposit_add!(rho, charge * w_x0 * w_y1 * w_z1, ix + 1, iy + 2, iz + 2, replica)
+            _deposit_add!(rho, charge * w_x1 * w_y1 * w_z1, ix + 2, iy + 2, iz + 2, replica)
         else
             # Direct assignment for single-threaded CPU
             rho[ix + 1, iy + 1, iz + 1] += charge * w_x0 * w_y0 * w_z0
@@ -93,14 +95,14 @@ function _gpu_deposit_replicas(mesh, n)
     return max(moderate, dense)
 end
 
-@kernel function deposit_replicated_kernel!(rho, x, y, z, q, lo, inv_delta, mask, nz, replicas)
+@kernel function deposit_replicated_kernel!(rho, x, y, z, q, lo, inv_delta, mask, replicas)
     i = @index(Global, Linear)
     group = @index(Group, Linear)
     if _is_included(mask, i)
         @inbounds xi, yi, zi, qi = x[i], y[i], z[i], q[i]
-        zoffset = rem(group - 1, replicas) * nz
+        replica = rem(group - 1, replicas) + 1
         deposit_particle!(rho, xi, yi, zi, qi, lo, inv_delta;
-                          use_atomic=true, nz=nz, zoffset=zoffset)
+                          use_atomic=true, replica=replica)
     end
 end
 
@@ -116,15 +118,15 @@ end
 function _deposit_replicated!(mesh, x, y, z, q, mask, replicas)
     nx, ny, nz = size(mesh.rho)
     scratch = mesh._deposit_workspace
-    dims = (nx, ny, nz * replicas)
-    if !(scratch isa typeof(mesh.rho)) || size(scratch) != dims
+    dims = (nx, ny, nz, replicas)
+    if !(scratch isa typeof(mesh.efield)) || size(scratch) != dims
         scratch = similar(mesh.rho, dims)
         mesh._deposit_workspace = scratch
     end
     fill!(scratch, zero(eltype(scratch)))
     backend = get_backend(mesh.rho)
     deposit_replicated_kernel!(backend)(scratch, x, y, z, q, mesh.min_bounds,
-        inv.(mesh.delta), mask, nz, replicas; ndrange=length(x), workgroupsize=128)
+        inv.(mesh.delta), mask, replicas; ndrange=length(x), workgroupsize=128)
     _merge_deposit_replicas!(backend)(mesh.rho, scratch, length(mesh.rho), replicas;
         ndrange=length(mesh.rho), workgroupsize=256)
     return nothing

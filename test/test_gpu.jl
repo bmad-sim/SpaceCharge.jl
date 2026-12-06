@@ -69,7 +69,7 @@ function run_gpu_tests()
             solve!(gpu,particles...,1;mask=device_mask,bounds)
             @test Array(gpu.rho) == cpu.rho
             scratch = gpu._deposit_workspace
-            @test size(scratch) == (5,5,80)
+            @test size(scratch) == (5,5,5,16)
             deposit!(gpu,particles...;mask=device_mask,clear=false)
             @test Array(gpu.rho) == 2cpu.rho
             @test gpu._deposit_workspace === scratch
