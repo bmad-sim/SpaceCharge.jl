@@ -1,6 +1,16 @@
 using SpaceCharge, Test, FFTW
 
 function run_threaded_deposition_tests()
+    @testset "Private deposition grid count" begin
+        chunks = SpaceCharge._deposit_chunk_count
+        @test chunks(100_000, 64^3, 8, 64) == 1
+        @test chunks(1_000_000, 64^3, 8, 64) == 8
+        @test chunks(1_000_000, 128^3, 8, 64) == 4
+        @test chunks(16_000_000, 64^3, 8, 32) == 16
+        @test chunks(16_000_000, 64^3, 4, 32) == 32
+        @test chunks(16_000_000, 128^3, 8, 64) == 4
+        @test chunks(16_000_000, 64^3, 8, 1) == 1
+    end
     @testset "Batched deposition from a task" begin
         for T in (Float32,Float64)
             sc = FFTIGF((5,5,5); T, fft_flags=FFTW.ESTIMATE)

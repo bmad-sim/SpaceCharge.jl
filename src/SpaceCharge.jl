@@ -5,7 +5,7 @@ using Atomix
 using AbstractFFTs
 using FFTW
 using LinearAlgebra: mul!
-using AtomicAndPhysicalConstants: EPS_0, E_CHARGE
+using AtomicAndPhysicalConstants: C_LIGHT, EPS_0, E_CHARGE
 
 include("interface.jl")
 include("solvers/fftigf/solver.jl")
@@ -21,5 +21,6 @@ include("solvers/barnes_hut/barnes_hut.jl")
 include("solvers/direct/direct.jl")
 
 export FFTIGF, GaussianSC, BarnesHutSC, DirectSC, solve!, field!, deposit!
+export unsafe_solve!, unsafe_field!
 
 end # module SpaceCharge

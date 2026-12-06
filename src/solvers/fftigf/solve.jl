@@ -1,16 +1,21 @@
 # Internal FFT stage; public solve! entry points have already validated gamma.
 function _solve_mesh!(mesh::FFTIGF; gamma=mesh.gamma,
-                      at_cathode::Bool=mesh.options.at_cathode,
                       fft_flags=mesh.options.fft_flags,
-                      cache_green::Bool=mesh.options.cache_green,
-                      pruned_fft::Bool=mesh.options.pruned_fft)
+                      cache_green::Bool=mesh.options.cache_green)
     mesh.gamma = gamma
-    w = _get_workspace(mesh; fft_flags, pruned_fft)
+    w = _get_workspace(mesh; fft_flags)
     # Real charge initializes the direct field or scalar potential, as selected.
     T = eltype(mesh.rho)
     _solve_freespace!(mesh, w, (zero(T), zero(T), zero(T)); cache_green)
 
-    if at_cathode
+    if mesh.options.at_cathode
+        # Preserve only the real transverse field for the opposite-velocity
+        # image contribution to B. The existing electric field is still a sum.
+        if mesh.options.field_method == :direct
+            copyto!(mesh._real_transverse, view(mesh.efield, :, :, :, 1:2))
+        else
+            _field_from_potential!(mesh, w, mesh._real_transverse, Val(true))
+        end
         # Image charge at -z: reverse and negate directly into the FFT input.
         # Add the image field or potential to the corresponding real-charge result.
         offset_z = 2 * mesh.min_bounds[3] + (mesh.max_bounds[3] - mesh.min_bounds[3])
