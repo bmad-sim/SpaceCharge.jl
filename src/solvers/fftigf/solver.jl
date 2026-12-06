@@ -51,10 +51,40 @@ function FFTIGF(n::NTuple{3,Int}; T=Float64, backend=CPU(),
                   nothing, nothing, options)
 end
 
+function _particle_bounds_chunk(x, y, z, mask, first_particle, last_particle)
+    T = eltype(x)
+    xmin = ymin = zmin = T(Inf)
+    xmax = ymax = zmax = T(-Inf)
+    @inbounds for i in first_particle:last_particle
+        if _is_included(mask, i)
+            a, b, c = x[i], y[i], z[i]
+            xmin, ymin, zmin = min(xmin, a), min(ymin, b), min(zmin, c)
+            xmax, ymax, zmax = max(xmax, a), max(ymax, b), max(zmax, c)
+        end
+    end
+    return (lo=(xmin, ymin, zmin), hi=(xmax, ymax, zmax))
+end
+
+function _particle_bounds_threaded(x, y, z, mask, nchunks, init)
+    n = length(x)
+    first_index = firstindex(x)
+    bounds = Vector{typeof(init)}(undef, nchunks)
+    Threads.@threads for chunk in 1:nchunks
+        first_particle = first_index + div(n * (chunk - 1), nchunks)
+        last_particle = first_index + div(n * chunk, nchunks) - 1
+        bounds[chunk] = _particle_bounds_chunk(x, y, z, mask, first_particle, last_particle)
+    end
+    return reduce((a, b) -> (lo=min.(a.lo, b.lo), hi=max.(a.hi, b.hi)), bounds; init)
+end
+
 function _particle_bounds(x, y, z, mask=nothing)
     T = eltype(x)
     init = (lo=ntuple(_ -> T(Inf), 3), hi=ntuple(_ -> T(-Inf), 3))
     isempty(x) && return init
+    if get_backend(x) isa CPU && length(x) >= 100_000
+        nchunks = min(Threads.nthreads(), div(length(x), 8192))
+        nchunks > 1 && return _particle_bounds_threaded(x, y, z, mask, nchunks, init)
+    end
     @inline combine(a, b) = (lo=min.(a.lo, b.lo), hi=max.(a.hi, b.hi))
     @inline point(a, b, c) = (lo=(a, b, c), hi=(a, b, c))
     @inline function masked_point(keep, i, x, y, z)
