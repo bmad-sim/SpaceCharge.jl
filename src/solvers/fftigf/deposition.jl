@@ -6,8 +6,13 @@
 end
 
 # Only the sum is needed. Backends can specialize this update without changing CIC.
-@inline function _deposit_add!(rho, charge, i, j, k)
+@inline function _deposit_add!(rho, charge, i, j, k, ::Nothing)
     @inbounds Atomix.@atomic rho[i, j, k] += charge
+    return nothing
+end
+
+@inline function _deposit_add!(rho, charge, i, j, k, partial::Int)
+    @inbounds Atomix.@atomic rho[i, j, k, partial] += charge
     return nothing
 end
 
@@ -24,7 +29,7 @@ Deposit a particle's charge onto eight neighboring nodes using CIC weights.
     particle_q,
     min_bounds,
     inv_delta;
-    use_atomic::Bool=false
+    use_atomic::Bool=false, partial=nothing
 )
     ix, dx = _cell(particle_x, min_bounds[1], inv_delta[1], size(rho, 1))
     iy, dy = _cell(particle_y, min_bounds[2], inv_delta[2], size(rho, 2))
@@ -44,14 +49,14 @@ Deposit a particle's charge onto eight neighboring nodes using CIC weights.
     @inbounds begin
         if use_atomic
             # Use atomic operations for thread safety (GPU)
-            _deposit_add!(rho, charge * w_x0 * w_y0 * w_z0, ix + 1, iy + 1, iz + 1)
-            _deposit_add!(rho, charge * w_x1 * w_y0 * w_z0, ix + 2, iy + 1, iz + 1)
-            _deposit_add!(rho, charge * w_x0 * w_y1 * w_z0, ix + 1, iy + 2, iz + 1)
-            _deposit_add!(rho, charge * w_x1 * w_y1 * w_z0, ix + 2, iy + 2, iz + 1)
-            _deposit_add!(rho, charge * w_x0 * w_y0 * w_z1, ix + 1, iy + 1, iz + 2)
-            _deposit_add!(rho, charge * w_x1 * w_y0 * w_z1, ix + 2, iy + 1, iz + 2)
-            _deposit_add!(rho, charge * w_x0 * w_y1 * w_z1, ix + 1, iy + 2, iz + 2)
-            _deposit_add!(rho, charge * w_x1 * w_y1 * w_z1, ix + 2, iy + 2, iz + 2)
+            _deposit_add!(rho, charge * w_x0 * w_y0 * w_z0, ix + 1, iy + 1, iz + 1, partial)
+            _deposit_add!(rho, charge * w_x1 * w_y0 * w_z0, ix + 2, iy + 1, iz + 1, partial)
+            _deposit_add!(rho, charge * w_x0 * w_y1 * w_z0, ix + 1, iy + 2, iz + 1, partial)
+            _deposit_add!(rho, charge * w_x1 * w_y1 * w_z0, ix + 2, iy + 2, iz + 1, partial)
+            _deposit_add!(rho, charge * w_x0 * w_y0 * w_z1, ix + 1, iy + 1, iz + 2, partial)
+            _deposit_add!(rho, charge * w_x1 * w_y0 * w_z1, ix + 2, iy + 1, iz + 2, partial)
+            _deposit_add!(rho, charge * w_x0 * w_y1 * w_z1, ix + 1, iy + 2, iz + 2, partial)
+            _deposit_add!(rho, charge * w_x1 * w_y1 * w_z1, ix + 2, iy + 2, iz + 2, partial)
         else
             # Direct assignment for single-threaded CPU
             rho[ix + 1, iy + 1, iz + 1] += charge * w_x0 * w_y0 * w_z0
@@ -80,8 +85,57 @@ end
     _deposit_one!(rho, x, y, z, q, i, lo, inv_delta, mask, true)
 end
 
+# Privatized deposition uses partial grids to distribute atomic updates across independent
+# addresses. Limit the scratch footprint so clearing and merging grids stay cheap.
+function _gpu_deposit_partial_count(mesh, n)
+    ncells = length(mesh.rho)
+    bytes = ncells * sizeof(eltype(mesh.rho))
+    moderate = max(1, min(4, div(8 * 1024^2, bytes), div(n, 2 * ncells)))
+    dense = prevpow(2, max(1, min(16, div(16 * 1024^2, bytes), div(n, 8 * ncells))))
+    return max(moderate, dense)
+end
+
+@kernel function deposit_privatized_kernel!(rho, x, y, z, q, lo, inv_delta, mask, npartials)
+    i = @index(Global, Linear)
+    group = @index(Group, Linear)
+    if _is_included(mask, i)
+        @inbounds xi, yi, zi, qi = x[i], y[i], z[i], q[i]
+        partial = rem(group - 1, npartials) + 1
+        deposit_particle!(rho, xi, yi, zi, qi, lo, inv_delta;
+                          use_atomic=true, partial=partial)
+    end
+end
+
+@kernel function _merge_deposit_partials!(rho, scratch, ncells, npartials)
+    i = @index(Global, Linear)
+    charge = zero(eltype(rho))
+    @inbounds for r in 0:npartials-1
+        charge += scratch[i + r * ncells]
+    end
+    @inbounds rho[i] += charge
+end
+
+function _deposit_privatized!(mesh, x, y, z, q, mask, npartials)
+    nx, ny, nz = size(mesh.rho)
+    scratch = mesh._deposit_workspace
+    dims = (nx, ny, nz, npartials)
+    if !(scratch isa typeof(mesh.efield)) || size(scratch) != dims
+        scratch = similar(mesh.rho, dims)
+        mesh._deposit_workspace = scratch
+    end
+    fill!(scratch, zero(eltype(scratch)))
+    backend = get_backend(mesh.rho)
+    deposit_privatized_kernel!(backend)(scratch, x, y, z, q, mesh.min_bounds,
+        inv.(mesh.delta), mask, npartials; ndrange=length(x), workgroupsize=128)
+    _merge_deposit_partials!(backend)(mesh.rho, scratch, length(mesh.rho), npartials;
+        ndrange=length(mesh.rho), workgroupsize=256)
+    return nothing
+end
+
 function deposit_gpu!(mesh, x, y, z, q, mask)
     isempty(x) && return nothing
+    npartials = _gpu_deposit_partial_count(mesh, length(x))
+    npartials > 1 && return _deposit_privatized!(mesh, x, y, z, q, mask, npartials)
     deposit_kernel!(get_backend(mesh.rho))(mesh.rho, x, y, z, q,
         mesh.min_bounds, inv.(mesh.delta), mask;
         ndrange=length(x), workgroupsize=256)
@@ -101,15 +155,19 @@ end
 # storage bounded and use enough particles per chunk to amortize clearing and
 # reducing a full grid. These conservative cutoffs do not affect the result.
 const _DEPOSIT_MAX_SCRATCH_BYTES = 64 * 1024 * 1024
-const _DEPOSIT_MAX_CHUNKS = 8
 const _DEPOSIT_MIN_PARTICLES_PER_CHUNK = 16_384
+const _DEPOSIT_MIN_PARTICLES_PER_EXTRA_CHUNK = 131_072
+const _DEPOSIT_PARALLEL_SCRATCH_TARGET = 32 * 1024 * 1024
 
 function _deposit_chunk_count(nparticles, ncells, element_bytes, nthreads)
     bytes_per_grid = ncells * element_bytes
-    memory_chunks = div(_DEPOSIT_MAX_SCRATCH_BYTES, max(1, bytes_per_grid))
-    particles_per_chunk = max(_DEPOSIT_MIN_PARTICLES_PER_CHUNK, cld(ncells, 4))
-    return max(1, min(nthreads, _DEPOSIT_MAX_CHUNKS, memory_chunks,
-                      div(nparticles, particles_per_chunk)))
+    memory_chunks = div(_DEPOSIT_MAX_SCRATCH_BYTES, bytes_per_grid)
+    # Preserve inexpensive small-batch threading. Use additional cores only
+    # when there is enough particle work to amortize the extra private grids.
+    small_batch = min(8, div(nparticles, max(_DEPOSIT_MIN_PARTICLES_PER_CHUNK, cld(ncells, 4))))
+    large_batch = div(nparticles, max(_DEPOSIT_MIN_PARTICLES_PER_EXTRA_CHUNK, cld(ncells, 16)))
+    parallel_chunks = max(8, min(32, div(_DEPOSIT_PARALLEL_SCRATCH_TARGET, bytes_per_grid)))
+    return max(1, min(nthreads, memory_chunks, parallel_chunks, max(small_batch, large_batch)))
 end
 
 function _get_deposit_workspace!(mesh::FFTIGF{T}, nchunks) where {T}
