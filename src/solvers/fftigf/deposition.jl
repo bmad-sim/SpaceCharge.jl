@@ -151,15 +151,19 @@ end
 # storage bounded and use enough particles per chunk to amortize clearing and
 # reducing a full grid. These conservative cutoffs do not affect the result.
 const _DEPOSIT_MAX_SCRATCH_BYTES = 64 * 1024 * 1024
-const _DEPOSIT_MAX_CHUNKS = 8
 const _DEPOSIT_MIN_PARTICLES_PER_CHUNK = 16_384
+const _DEPOSIT_MIN_PARTICLES_PER_EXTRA_CHUNK = 131_072
+const _DEPOSIT_PARALLEL_SCRATCH_TARGET = 32 * 1024 * 1024
 
 function _deposit_chunk_count(nparticles, ncells, element_bytes, nthreads)
     bytes_per_grid = ncells * element_bytes
-    memory_chunks = div(_DEPOSIT_MAX_SCRATCH_BYTES, max(1, bytes_per_grid))
-    particles_per_chunk = max(_DEPOSIT_MIN_PARTICLES_PER_CHUNK, cld(ncells, 4))
-    return max(1, min(nthreads, _DEPOSIT_MAX_CHUNKS, memory_chunks,
-                      div(nparticles, particles_per_chunk)))
+    memory_chunks = div(_DEPOSIT_MAX_SCRATCH_BYTES, bytes_per_grid)
+    # Preserve inexpensive small-batch threading. Use additional cores only
+    # when there is enough particle work to amortize the extra private grids.
+    small_batch = min(8, div(nparticles, max(_DEPOSIT_MIN_PARTICLES_PER_CHUNK, cld(ncells, 4))))
+    large_batch = div(nparticles, max(_DEPOSIT_MIN_PARTICLES_PER_EXTRA_CHUNK, cld(ncells, 16)))
+    parallel_chunks = max(8, min(32, div(_DEPOSIT_PARALLEL_SCRATCH_TARGET, bytes_per_grid)))
+    return max(1, min(nthreads, memory_chunks, parallel_chunks, max(small_batch, large_batch)))
 end
 
 function _get_deposit_workspace!(mesh::FFTIGF{T}, nchunks) where {T}
