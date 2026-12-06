@@ -51,7 +51,7 @@ function run_gpu_tests()
     end
     @testset "CUDA replicated deposition workspace reuse" begin
         for T in (Float32, Float64)
-            n = 4097
+            n = 20003
             gpu = FFTIGF((5,5,5); T, backend=CUDABackend())
             cpu = FFTIGF((5,5,5); T, fft_flags=FFTW.ESTIMATE)
             x = T[mod(i, 3) / 2 for i in 1:n]
@@ -69,7 +69,7 @@ function run_gpu_tests()
             solve!(gpu,particles...,1;mask=device_mask,bounds)
             @test Array(gpu.rho) == cpu.rho
             scratch = gpu._deposit_workspace
-            @test scratch !== nothing
+            @test size(scratch) == (5,5,80)
             deposit!(gpu,particles...;mask=device_mask,clear=false)
             @test Array(gpu.rho) == 2cpu.rho
             @test gpu._deposit_workspace === scratch

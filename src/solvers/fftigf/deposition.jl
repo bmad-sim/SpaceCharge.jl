@@ -88,7 +88,9 @@ end
 function _gpu_deposit_replicas(mesh, n)
     ncells = length(mesh.rho)
     bytes = ncells * sizeof(eltype(mesh.rho))
-    return max(1, min(4, div(8 * 1024^2, bytes), div(n, 2 * ncells)))
+    moderate = max(1, min(4, div(8 * 1024^2, bytes), div(n, 2 * ncells)))
+    dense = prevpow(2, max(1, min(16, div(16 * 1024^2, bytes), div(n, 8 * ncells))))
+    return max(moderate, dense)
 end
 
 @kernel function deposit_replicated_kernel!(rho, x, y, z, q, lo, inv_delta, mask, nz, replicas)
