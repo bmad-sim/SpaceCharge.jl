@@ -13,25 +13,29 @@ KernelAbstractions = "63c18a36-062a-441e-b654-da1e3ab1ce7c"
 
 [weakdeps]
 CUDA = "052768ef-5323-5732-b1bb-66c8b64840ba"
+SIMD = "fdea26ae-647d-5447-a871-4b548cad5224"
 
 [extensions]
 SpaceChargeCUDAExt = "CUDA"
+SpaceChargeSIMDExt = "SIMD"
 
 [compat]
 AtomicAndPhysicalConstants = "0.12"
 AbstractFFTs = "1.5"
 Atomix = "1.1"
-CUDA = "5, 6"
-FFTW = "1.9"
-KernelAbstractions = "0.9"
-SpecialFunctions = "2.5"
+CUDA = "5.9, 6"
+FFTW = ">= 1.10.0"
+KernelAbstractions = "0.9.35"
+SIMD = "3.7.1"
+SpecialFunctions = "2.5.1"
 julia = "1.10"
 
 [extras]
 LinearAlgebra = "37e2e46d-f89d-539d-b4ee-838fcccc9c8e"
 Random = "9a3f8284-a2c9-5f02-9a11-845980a1fd5c"
+SIMD = "fdea26ae-647d-5447-a871-4b548cad5224"
 SpecialFunctions = "276daf66-3868-5448-9aa4-cd146d93841b"
 Test = "8dfed614-e22c-5e08-85e1-65c5234f0b40"
 
 [targets]
-test = ["Test", "SpecialFunctions", "Random", "LinearAlgebra"]
+test = ["Test", "SpecialFunctions", "Random", "LinearAlgebra", "SIMD"]
