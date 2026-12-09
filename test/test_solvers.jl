@@ -3,7 +3,7 @@ using AtomicAndPhysicalConstants: EPS_0, E_CHARGE
 
 function test_float32_adaptive_endpoints(backend)
     @testset "Float32 adaptive endpoints on $backend" begin
-        sc=FFTIGF(; grid_size=(64,64,64), T=Float32,backend,fft_flags=FFTW.ESTIMATE)
+        sc=IGF3D(; grid_size=(64,64,64), T=Float32,backend,fft_flags=FFTW.ESTIMATE)
         x=KernelAbstractions.zeros(backend,Float32,2)
         q=similar(x);fill!(q,1f-12)
         out=ntuple(_->similar(x),3)
@@ -28,7 +28,7 @@ function test_cathode_geometry(backend)
     @testset "Cathode fields on supplied and fitted domains on $backend" begin
         for T in (Float32,Float64)
             n=(5,6,7)
-            cathode=FFTIGF(; grid_size=n, T,backend,at_cathode=true,fft_flags=FFTW.ESTIMATE)
+            cathode=IGF3D(; grid_size=n, T,backend,at_cathode=true,fft_flags=FFTW.ESTIMATE)
             x,y,z,q=ntuple(_->KernelAbstractions.zeros(backend,T,2),4)
             copyto!(x,T[-.007,.011]);copyto!(y,T[.004,-.009]);copyto!(q,T[1e-12,-2e-12])
             for (points,bounds) in (
@@ -54,12 +54,12 @@ function test_cathode_geometry(backend)
 end
 
 function run_solver_tests()
-    @testset "FFTIGF prepared field lifetime and physics" begin
+    @testset "IGF3D prepared field lifetime and physics" begin
         for T in (Float32,Float64)
             tol = T == Float32 ? 3e-5 : 2e-12
             n=(8,9,10); bounds=((-0.02,-0.03,-0.04),(0.02,0.03,0.04))
-            sc=FFTIGF(; grid_size=n, T,fft_flags=FFTW.ESTIMATE)
-            staged=FFTIGF(; grid_size=n, T,fft_flags=FFTW.ESTIMATE)
+            sc=IGF3D(; grid_size=n, T,fft_flags=FFTW.ESTIMATE)
+            staged=IGF3D(; grid_size=n, T,fft_flags=FFTW.ESTIMATE)
             x=T[-0.01,0.009]; y=T[0.003,-0.008]; z=T[-0.012,0.013]; q=T[1e-12,-1e-12]
             evaluation_points=(T[-0.005,0,0.006],T[0.001,0.002,-0.003],T[0,0.003,0.01])
             o=ntuple(_->zeros(T,3),3); p=ntuple(_->zeros(T,3),3)
@@ -89,13 +89,13 @@ function run_solver_tests()
             solve!(sc,x,y,z,q,1;bounds); field!(o...,sc,evaluation_points...)
             # Translating particles, domain and evaluation points preserves free-space E.
             shift=T.((0.003,0.007,0.011))
-            translated=FFTIGF(; grid_size=n, T,fft_flags=FFTW.ESTIMATE)
+            translated=IGF3D(; grid_size=n, T,fft_flags=FFTW.ESTIMATE)
             solve!(translated,x.+shift[1],y.+shift[2],z.+shift[3],q,1;bounds=(T.(bounds[1]).+shift,T.(bounds[2]).+shift))
             field!(p...,translated,(evaluation_points[i].+shift[i] for i in 1:3)...)
             @test all(isapprox(o[i],p[i];rtol=tol) for i in 1:3)
             # Stretch lab z exactly once; Eperp=gamma*Erest, Ez=Ezrest.
             g=T(3)
-            rest=FFTIGF(; grid_size=n, T,fft_flags=FFTW.ESTIMATE)
+            rest=IGF3D(; grid_size=n, T,fft_flags=FFTW.ESTIMATE)
             solve!(sc,x,y,z,q,g;bounds); field!(o...,sc,evaluation_points...)
             solve!(rest,x,y,g*z,q,1;bounds=((bounds[1][1:2]...,g*bounds[1][3]),(bounds[2][1:2]...,g*bounds[2][3]))); field!(p...,rest,evaluation_points[1],evaluation_points[2],g*evaluation_points[3])
             @test o[1] ≈ g*p[1] rtol=tol
@@ -105,8 +105,8 @@ function run_solver_tests()
     end
     @testset "Bounds are selected per particle solve" begin
         for T in (Float32,Float64)
-            sc=FFTIGF(; grid_size=(8,8,8), T,fft_flags=FFTW.ESTIMATE)
-            ref=FFTIGF(; grid_size=(8,8,8), T,fft_flags=FFTW.ESTIMATE)
+            sc=IGF3D(; grid_size=(8,8,8), T,fft_flags=FFTW.ESTIMATE)
+            ref=IGF3D(; grid_size=(8,8,8), T,fft_flags=FFTW.ESTIMATE)
             x=T[-0.001,0.001];q=T[1e-12,-1e-12]
             bounds=(T.((-0.01,-0.01,-0.01)),T.((0.01,0.01,0.01)))
             solve!(sc,x,x,x,q,1;bounds)
@@ -130,10 +130,10 @@ function run_solver_tests()
     end
     @testset "Adaptive masks and degeneracy" begin
         for T in (Float32,Float64)
-            sc=FFTIGF(; grid_size=(8,8,8), T,fft_flags=FFTW.ESTIMATE)
+            sc=IGF3D(; grid_size=(8,8,8), T,fft_flags=FFTW.ESTIMATE)
             x=T[-0.001,0.001,NaN]; q=T[1e-12,-1e-12,NaN]; mask=Bool[1,1,0]
             solve!(sc,x,x,x,q,1;mask=mask)
-            ref=FFTIGF(; grid_size=(8,8,8), T,fft_flags=FFTW.ESTIMATE)
+            ref=IGF3D(; grid_size=(8,8,8), T,fft_flags=FFTW.ESTIMATE)
             solve!(ref,x[1:2],x[1:2],x[1:2],q[1:2],1)
             @test sc.efield == ref.efield
             # Active zero-charge particles still establish valid geometry.
@@ -155,7 +155,7 @@ function run_solver_tests()
     test_cathode_geometry(CPU())
     @testset "Coulomb normalization and cathode" begin
         for T in (Float32,Float64)
-            sc=FFTIGF(; grid_size=(33,33,33), T,fft_flags=FFTW.ESTIMATE)
+            sc=IGF3D(; grid_size=(33,33,33), T,fft_flags=FFTW.ESTIMATE)
             a=T[0]; solve!(sc,a,a,a,T[1e-12],1;bounds=((-0.016,-0.016,-0.016),(0.016,0.016,0.016)))
             o=ntuple(_->similar(a),3); field!(o...,sc,T[0.012],a,a)
             expected=inv(4pi * EPS_0 * E_CHARGE)*1e-12/0.012^2
@@ -163,8 +163,8 @@ function run_solver_tests()
             @test abs(o[2][1])+abs(o[3][1]) < 1e-4expected
         end
         bounds=((-0.02,-0.03,0.),(0.02,0.03,0.04))
-        free=FFTIGF(; grid_size=(7,8,9), fft_flags=FFTW.ESTIMATE)
-        cathode=FFTIGF(; grid_size=(7,8,9), at_cathode=true,fft_flags=FFTW.ESTIMATE)
+        free=IGF3D(; grid_size=(7,8,9), fft_flags=FFTW.ESTIMATE)
+        cathode=IGF3D(; grid_size=(7,8,9), at_cathode=true,fft_flags=FFTW.ESTIMATE)
         x=[-0.006,0.013];y=[0.007,-0.012];z=[0.015,0.028];q=[1e-12,2e-12]
         solve!(free,x,y,z,q,2;bounds);solve!(cathode,x,y,z,q,2;bounds)
         e=cathode.efield; scale=maximum(abs,e)

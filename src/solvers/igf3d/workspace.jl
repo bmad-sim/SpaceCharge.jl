@@ -12,7 +12,7 @@ end
 Lazily allocate real FFT buffers and plans. CPU planning effort is configurable;
 GPU plans use the backend default. Replacing mesh arrays rebuilds the workspace.
 """
-function _get_workspace(mesh::FFTIGF{T}; fft_flags=FFTW.MEASURE) where T
+function _get_workspace(mesh::IGF3D{T}; fft_flags=FFTW.MEASURE) where T
     n = mesh.grid_size
     use_pruned = get_backend(mesh.rho) isa CPU
     fft_threads = use_pruned ? FFTW.get_num_threads() : 0

@@ -77,7 +77,7 @@ function reference_test_mesh(T, n, gamma; backend=CPU(), kwargs...)
         dest = KernelAbstractions.zeros(backend,T,length(a))
         copyto!(dest,a)
     end
-    mesh = FFTIGF(; grid_size=n, T, backend, fft_flags=FFTW.ESTIMATE, kwargs...)
+    mesh = IGF3D(; grid_size=n, T, backend, fft_flags=FFTW.ESTIMATE, kwargs...)
     solve!(mesh,particles...,gamma;bounds)
     return mesh
 end
@@ -107,7 +107,7 @@ end
 function run_solver_reuse_tests(backend=CPU())
     @testset "Repeated solves follow changed physical inputs on $backend" begin
         for method in (:direct,:potential_fd), (T,cathode) in ((Float32,true),(Float64,false))
-            sc = FFTIGF(; grid_size=(5,6,4), T, backend, field_method=method,
+            sc = IGF3D(; grid_size=(5,6,4), T, backend, field_method=method,
                         at_cathode=cathode, fft_flags=FFTW.ESTIMATE)
             x,y,z,q = map(a->test_array(backend,T.(a)),
                 ([-.01,.013],[.007,-.012],[.015,.028],[1e-12,-.7e-12]))

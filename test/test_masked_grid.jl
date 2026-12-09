@@ -1,10 +1,10 @@
 function run_masked_grid_tests(backend=CPU())
     to_backend(x) = copyto!(KernelAbstractions.allocate(backend, eltype(x), size(x)...), x)
-    @testset "Masked versus compact FFTIGF ($backend)" begin
+    @testset "Masked versus compact IGF3D ($backend)" begin
         for T in (Float32, Float64), field_method in (:direct, :potential_fd)
             opts = (; T, backend, field_method, fft_flags=FFTW.ESTIMATE)
-            compact = FFTIGF(; grid_size=(4, 5, 6), opts...)
-            masked = FFTIGF(; grid_size=(4, 5, 6), opts...)
+            compact = IGF3D(; grid_size=(4, 5, 6), opts...)
+            masked = IGF3D(; grid_size=(4, 5, 6), opts...)
             x = to_backend(T[-0.002, 0.001, 0.003, NaN])
             y = to_backend(T[0.001, -0.003, 0.002, NaN])
             z = to_backend(T[0.002, 0.003, 0.005, NaN])

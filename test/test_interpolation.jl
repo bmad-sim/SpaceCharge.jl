@@ -4,7 +4,7 @@ using AtomicAndPhysicalConstants: C_LIGHT
 function run_interpolation_tests()
     @testset "Gather domain, views and read-only evaluation" begin
         for T in (Float32,Float64)
-            sc = FFTIGF(; grid_size=(5,6,7), T,fft_flags=FFTW.ESTIMATE)
+            sc = IGF3D(; grid_size=(5,6,7), T,fft_flags=FFTW.ESTIMATE)
             solve!(sc,T[-2,2],T[-3,3],T[-4,4],zeros(T,2),1;bounds=((-2,-3,-4),(2,3,4)))
             empty = T[]
             mesh=sc
@@ -51,8 +51,8 @@ function run_electromagnetic_field_tests(backend=CPU())
             mask = test_array(backend, Bool[true, true, false])
             output = ntuple(_ -> similar(xp), 6)
             electric = ntuple(_ -> similar(xp), 3)
-            free = FFTIGF(; grid_size=(9, 9, 9), T, backend, field_method=method, fft_flags=FFTW.ESTIMATE)
-            cathode = FFTIGF(; grid_size=(9, 9, 9), T, backend, field_method=method,
+            free = IGF3D(; grid_size=(9, 9, 9), T, backend, field_method=method, fft_flags=FFTW.ESTIMATE)
+            cathode = IGF3D(; grid_size=(9, 9, 9), T, backend, field_method=method,
                               at_cathode=true, fft_flags=FFTW.ESTIMATE)
             solve!(free, x, y, z, q, gamma; bounds)
             solve!(cathode, x, y, z, q, gamma; bounds)

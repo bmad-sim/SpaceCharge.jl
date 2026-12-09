@@ -30,13 +30,13 @@ function run_mesh_tests()
     end
     @testset "Supported precision and construction errors" begin
         for T in (Float32, Float64)
-            sc = FFTIGF(; grid_size=(4,5,6), T, fft_flags=FFTW.ESTIMATE)
+            sc = IGF3D(; grid_size=(4,5,6), T, fft_flags=FFTW.ESTIMATE)
             @test eltype(sc.rho) == T
             @test size(sc.rho) == (4,5,6)
         end
-        @test_throws ArgumentError FFTIGF(; grid_size=(1,4,4))
-        @test_throws ArgumentError FFTIGF(; grid_size=(4,4,4), T=Float16)
-        @test_throws ArgumentError FFTIGF(; grid_size=(4,4,4), backend=nothing)
-        @test_throws ArgumentError FFTIGF(; grid_size=(4,4,4), field_method=:unknown)
+        @test_throws ArgumentError IGF3D(; grid_size=(1,4,4))
+        @test_throws ArgumentError IGF3D(; grid_size=(4,4,4), T=Float16)
+        @test_throws ArgumentError IGF3D(; grid_size=(4,4,4), backend=nothing)
+        @test_throws ArgumentError IGF3D(; grid_size=(4,4,4), field_method=:unknown)
     end
 end

@@ -1,5 +1,5 @@
 """
-    FFTIGF(; grid_size=(32, 32, 32), T=Float64, backend=CPU(),
+    IGF3D(; grid_size=(32, 32, 32), T=Float64, backend=CPU(),
            fft_flags=FFTW.MEASURE, cache_green=true,
            at_cathode=false, field_method=:direct)
 
@@ -13,7 +13,7 @@ and deposition scratch are reused. GPU transforms are always full.
 the potential, with centered second-order differences inside and three-point
 one-sided differences at the faces. Two-node axes use a two-point difference.
 """
-mutable struct FFTIGF{T <: AbstractFloat,A <: AbstractArray{T},B <: AbstractArray{T},O}
+mutable struct IGF3D{T <: AbstractFloat,A <: AbstractArray{T},B <: AbstractArray{T},O}
     grid_size::NTuple{3,Int}
     min_bounds::NTuple{3,T}
     max_bounds::NTuple{3,T}
@@ -27,15 +27,15 @@ mutable struct FFTIGF{T <: AbstractFloat,A <: AbstractArray{T},B <: AbstractArra
     options::O
 end
 
-function Base.show(io::IO, sc::FFTIGF)
-    print(io, "FFTIGF{", eltype(sc.rho), "}(", sc.grid_size,
+function Base.show(io::IO, sc::IGF3D)
+    print(io, "IGF3D{", eltype(sc.rho), "}(", sc.grid_size,
           ", ", get_backend(sc.rho), ")")
 end
 
-function FFTIGF(; grid_size::NTuple{3,Int}=(32, 32, 32), T=Float64, backend=CPU(),
+function IGF3D(; grid_size::NTuple{3,Int}=(32, 32, 32), T=Float64, backend=CPU(),
                 fft_flags=FFTW.MEASURE, cache_green::Bool=true,
                 at_cathode::Bool=false, field_method::Symbol=:direct)
-    T in (Float32, Float64) || throw(ArgumentError("FFTIGF supports Float32 and Float64"))
+    T in (Float32, Float64) || throw(ArgumentError("IGF3D supports Float32 and Float64"))
     n = grid_size
     all(k -> k >= 2, n) || throw(ArgumentError("grid dimensions must be at least 2"))
     backend isa Union{CPU,GPU} || throw(ArgumentError("unsupported FFT backend"))
@@ -48,7 +48,7 @@ function FFTIGF(; grid_size::NTuple{3,Int}=(32, 32, 32), T=Float64, backend=CPU(
     efield = KernelAbstractions.zeros(backend, T, n..., 3)
     options = (;fft_flags, cache_green, at_cathode, field_method)
     real_transverse = at_cathode ? KernelAbstractions.zeros(backend, T, n..., 2) : nothing
-    return FFTIGF(n, lo, hi, delta, one(T), rho, efield, real_transverse,
+    return IGF3D(n, lo, hi, delta, one(T), rho, efield, real_transverse,
                   nothing, nothing, options)
 end
 
@@ -98,7 +98,7 @@ function _particle_bounds(x, y, z, mask=nothing)
     return mapreduce(identity, combine, points; init)
 end
 
-function _padded_grid_bounds(sc::FFTIGF{T}, lo, hi) where T
+function _padded_grid_bounds(sc::IGF3D{T}, lo, hi) where T
     n = sc.grid_size
     pairs = ntuple(3) do k
         lower = lo[k]
@@ -119,7 +119,7 @@ function _padded_grid_bounds(sc::FFTIGF{T}, lo, hi) where T
     return first.(pairs), last.(pairs)
 end
 
-function solve!(sc::FFTIGF{T}, x, y, z, charge, gamma; mask=nothing, bounds=nothing) where T
+function solve!(sc::IGF3D{T}, x, y, z, charge, gamma; mask=nothing, bounds=nothing) where T
     lo, hi = if bounds === nothing
         p = _particle_bounds(x, y, z, mask)
         _padded_grid_bounds(sc, p.lo, p.hi)
@@ -135,31 +135,31 @@ function solve!(sc::FFTIGF{T}, x, y, z, charge, gamma; mask=nothing, bounds=noth
 end
 
 """
-    deposit!(solver::FFTIGF, x, y, z, charge; mask=nothing, clear=true)
+    deposit!(solver::IGF3D, x, y, z, charge; mask=nothing, clear=true)
 
 Deposit on geometry established by the last particle-based `solve!`.
 Active positions must be finite and inside its closed bounds; active charges must be finite.
 `clear=false` accumulates charge.
 Follow with `solve!(solver, gamma)` using the desired Lorentz factor.
 """
-function deposit!(sc::FFTIGF, x, y, z, charge; mask=nothing, clear::Bool=true)
+function deposit!(sc::IGF3D, x, y, z, charge; mask=nothing, clear::Bool=true)
     _deposit!(sc, x, y, z, charge, mask; clear)
     return sc
 end
 
 """
-    solve!(solver::FFTIGF, gamma)
+    solve!(solver::IGF3D, gamma)
 
 Convolve the existing deposited charge without refitting geometry or redepositing.
 Returns `nothing`. Supply positional `gamma` on every call; pass `1` for
 stationary calculations.
 """
-function solve!(sc::FFTIGF{T}, gamma) where T
+function solve!(sc::IGF3D{T}, gamma) where T
     _solve_mesh!(sc; gamma=T(gamma))
     return nothing
 end
 
-function field!(Ex, Ey, Ez, sc::FFTIGF, x, y, z; mask=nothing)
+function field!(Ex, Ey, Ez, sc::IGF3D, x, y, z; mask=nothing)
     isempty(x) && return (Ex, Ey, Ez)
     interpolate_kernel!(get_backend(sc.rho))(Ex, Ey, Ez, sc.efield, x, y, z,
         sc.min_bounds, inv.(sc.delta), mask, nothing, nothing, nothing, nothing, nothing;
@@ -168,7 +168,7 @@ function field!(Ex, Ey, Ez, sc::FFTIGF, x, y, z; mask=nothing)
 end
 
 """
-    field!(Ex, Ey, Ez, Bx, By, Bz, solver::FFTIGF, x, y, z, beta; mask=nothing)
+    field!(Ex, Ey, Ez, Bx, By, Bz, solver::IGF3D, x, y, z, beta; mask=nothing)
 
 Gather the prepared lab-frame electric and magnetic fields (V/m and T).
 Pass the signed longitudinal velocity `beta = v_z/c` of the bunch, consistent
@@ -178,7 +178,7 @@ enabled, uses the opposite velocity: `E = E_real + E_image` and
 longitudinal velocity for the entire bunch. Inactive rows receive zero in all
 six outputs without reading their coordinates.
 """
-function field!(Ex, Ey, Ez, Bx, By, Bz, sc::FFTIGF{T}, x, y, z, beta; mask=nothing) where T
+function field!(Ex, Ey, Ez, Bx, By, Bz, sc::IGF3D{T}, x, y, z, beta; mask=nothing) where T
     isempty(x) && return (Ex, Ey, Ez, Bx, By, Bz)
     scale = T(beta) / T(C_LIGHT)
     interpolate_kernel!(get_backend(sc.rho))(Ex, Ey, Ez, sc.efield, x, y, z,

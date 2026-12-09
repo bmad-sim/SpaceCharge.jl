@@ -2,7 +2,7 @@
 
 SpaceCharge.jl calculates space charge fields for beam physics and
 accelerator modeling. Four solvers share the same CPU and GPU interface.
-Choose `FFTIGF` for the integrated Green function method, `GaussianSC` for a
+Choose `IGF3D` for the integrated Green function method, `GaussianSC` for a
 long Gaussian bunch, `BarnesHutSC` for a tree approximation or `DirectSC`
 for direct summation.
 
@@ -30,7 +30,7 @@ y = [-0.0005, 0.0005]
 z = [-0.002, 0.002]
 charge = [0.5e-9, 0.5e-9]
 
-sc = FFTIGF(; grid_size=(32, 32, 32))
+sc = IGF3D(; grid_size=(32, 32, 32))
 solve!(sc, x, y, z, charge, 1)
 
 Ex, Ey, Ez = similar(x), similar(y), similar(z)
@@ -50,7 +50,7 @@ The shared interface separates preparing a field from evaluating it:
   without computing the field again.
 - `field!(Ex, Ey, Ez, Bx, By, Bz, solver, x, y, z, beta; mask=nothing)`
   also returns the magnetic field in tesla. Pass the signed longitudinal
-  velocity divided by the speed of light. FFTIGF accounts for the opposite
+  velocity divided by the speed of light. IGF3D accounts for the opposite
   image velocity when cathode images are enabled.
 
 Check inputs at setup. Supply equal-length coordinate and charge vectors for `solve!`. For `field!`,

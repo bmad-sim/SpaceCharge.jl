@@ -1,4 +1,4 @@
-function _solve_mesh!(mesh::FFTIGF; gamma=mesh.gamma,
+function _solve_mesh!(mesh::IGF3D; gamma=mesh.gamma,
                       fft_flags=mesh.options.fft_flags,
                       cache_green::Bool=mesh.options.cache_green)
     mesh.gamma = gamma
@@ -68,7 +68,7 @@ end
 # Convolve real or image charge with the kernels selected by w.components:
 # direct field components (1, 2, 3) or scalar potential (0,).
 # This function barrier specializes the plans and buffers stored in the mesh.
-function _solve_freespace!(mesh::FFTIGF{T}, w, offset; cache_green=true, image=false) where T
+function _solve_freespace!(mesh::IGF3D{T}, w, offset; cache_green=true, image=false) where T
     _charge_transform!(mesh, w, w.pruned, image)
     greens = cache_green ? _cached_spectra!(mesh, w, offset) : nothing
     factor = _coulomb_constant(T) / T(length(w.pad))
