@@ -114,8 +114,8 @@ Base.show(io::IO, sc::BarnesHutSC{T,ORDER}) where {T,ORDER} =
     print(io, "BarnesHutSC{", T, "}(depth=", sc.params.depth, ", order=", ORDER,
           ", roots=", sc.params.nrx, "x", sc.params.nry, "x", sc.params.nrz, ")")
 
-@inline _bh_off(nroot, l) = nroot * (((1 << (3 * l)) - 1) ÷ 7)
-@inline _bh_nslots(order) = order >= 3 ? 20 : 10
+include("tree.jl")
+include("multipole.jl")
 
 # ---------------------------------------------------------------------------
 # Branch-free building blocks (scalar / GPU; SIMD.Vec methods in SpaceChargeSIMDExt)
@@ -125,80 +125,6 @@ Base.show(io::IO, sc::BarnesHutSC{T,ORDER}) where {T,ORDER} =
 @inline _bh_floor_int(x::AbstractFloat) = unsafe_trunc(Int, floor(x))
 @inline _bh_float(c::Integer, ::Type{T}) where {T} = T(c)
 @inline _bh_clampi(c, hi) = min(max(c, 0), hi)
-
-# Field per unit k of one cell's multipole expansion at R = r - c (unmasked)
-@inline function _bh_multipole(tree, cell, ncell, Rx, Ry, Rz, ::Val{ORDER}, ::Type{T}) where {ORDER,T}
-    r2   = Rx * Rx + Ry * Ry + Rz * Rz + floatmin(T)
-    inv2 = 1 / r2
-    inv3 = inv2 / sqrt(r2)
-
-    Q  = _bh_gather(tree, cell)
-    Ex = Q * Rx * inv3
-    Ey = Q * Ry * inv3
-    Ez = Q * Rz * inv3
-
-    if ORDER >= 1   # compile-time constant: no runtime branch
-        inv5 = inv3 * inv2
-        Dx = _bh_gather(tree,     ncell + cell)
-        Dy = _bh_gather(tree, 2 * ncell + cell)
-        Dz = _bh_gather(tree, 3 * ncell + cell)
-        DR = Dx * Rx + Dy * Ry + Dz * Rz
-        Ex += 3 * Rx * DR * inv5 - Dx * inv3
-        Ey += 3 * Ry * DR * inv5 - Dy * inv3
-        Ez += 3 * Rz * DR * inv5 - Dz * inv3
-    end
-
-    if ORDER >= 2
-        inv7 = inv5 * inv2
-        Mxx = _bh_gather(tree, 4 * ncell + cell)
-        Myy = _bh_gather(tree, 5 * ncell + cell)
-        Mzz = _bh_gather(tree, 6 * ncell + cell)
-        Mxy = _bh_gather(tree, 7 * ncell + cell)
-        Mxz = _bh_gather(tree, 8 * ncell + cell)
-        Myz = _bh_gather(tree, 9 * ncell + cell)
-        MRx = Mxx * Rx + Mxy * Ry + Mxz * Rz
-        MRy = Mxy * Rx + Myy * Ry + Myz * Rz
-        MRz = Mxz * Rx + Myz * Ry + Mzz * Rz
-        RMR = Rx * MRx + Ry * MRy + Rz * MRz
-        trM = Mxx + Myy + Mzz
-        # E_a += 1/2 [15 R_a RMR/r^7 - 3 (R_a trM + 2 (MR)_a)/r^5]
-        Ex += T(7.5) * Rx * RMR * inv7 - T(1.5) * (Rx * trM + 2 * MRx) * inv5
-        Ey += T(7.5) * Ry * RMR * inv7 - T(1.5) * (Ry * trM + 2 * MRy) * inv5
-        Ez += T(7.5) * Rz * RMR * inv7 - T(1.5) * (Rz * trM + 2 * MRz) * inv5
-    end
-
-    if ORDER >= 3
-        inv9 = inv7 * inv2
-        Oxxx = _bh_gather(tree, 10 * ncell + cell)
-        Oyyy = _bh_gather(tree, 11 * ncell + cell)
-        Ozzz = _bh_gather(tree, 12 * ncell + cell)
-        Oxxy = _bh_gather(tree, 13 * ncell + cell)
-        Oxxz = _bh_gather(tree, 14 * ncell + cell)
-        Oxyy = _bh_gather(tree, 15 * ncell + cell)
-        Oyyz = _bh_gather(tree, 16 * ncell + cell)
-        Oxzz = _bh_gather(tree, 17 * ncell + cell)
-        Oyzz = _bh_gather(tree, 18 * ncell + cell)
-        Oxyz = _bh_gather(tree, 19 * ncell + cell)
-        xx = Rx * Rx; yy = Ry * Ry; zz = Rz * Rz
-        xy = Rx * Ry; xz = Rx * Rz; yz = Ry * Rz
-        # (O.R.R)_a = O_abc R_b R_c
-        ORRx = Oxxx * xx + Oxyy * yy + Oxzz * zz + 2 * (Oxxy * xy + Oxxz * xz + Oxyz * yz)
-        ORRy = Oxxy * xx + Oyyy * yy + Oyzz * zz + 2 * (Oxyy * xy + Oxyz * xz + Oyyz * yz)
-        ORRz = Oxxz * xx + Oyyz * yy + Ozzz * zz + 2 * (Oxyz * xy + Oxzz * xz + Oyzz * yz)
-        ORRR = Rx * ORRx + Ry * ORRy + Rz * ORRz
-        # trace vector t_a = O_abb
-        tx = Oxxx + Oxyy + Oxzz
-        ty = Oxxy + Oyyy + Oyzz
-        tz = Oxxz + Oyyz + Ozzz
-        tR = tx * Rx + ty * Ry + tz * Rz
-        # E_a += 1/6 [105 R_a ORRR/r^9 - 45 ((ORR)_a + R_a tR)/r^7 + 9 t_a/r^5]
-        Ex += T(17.5) * Rx * ORRR * inv9 - T(7.5) * (ORRx + Rx * tR) * inv7 + T(1.5) * tx * inv5
-        Ey += T(17.5) * Ry * ORRR * inv9 - T(7.5) * (ORRy + Ry * tR) * inv7 + T(1.5) * ty * inv5
-        Ez += T(17.5) * Rz * ORRR * inv9 - T(7.5) * (ORRz + Rz * tR) * inv7 + T(1.5) * tz * inv5
-    end
-
-    return Ex, Ey, Ez
-end
 
 """
     barnes_hut_sc_field(p::BarnesHutSCParams, tree, x, y, z) -> (Ex, Ey, Ez)
@@ -324,96 +250,6 @@ inside a GPU kernel) or `SIMD.Vec` lanes (requires SIMD.jl to be loaded).
     # Rest frame -> lab frame, times k = 1/(4 pi eps0)
     k = _coulomb_constant(T)
     return k * p.gamma * Ex, k * p.gamma * Ey, k * Ez
-end
-
-# ---------------------------------------------------------------------------
-# solve!
-# ---------------------------------------------------------------------------
-
-"""
-    solve!(sc::BarnesHutSC, x, y, z, charge, gamma; mask=nothing)
-
-Build the root grid and octree moments from the active particles (lab-frame
-positions [m], signed charges [C]). Inactive particles (`mask[i] == false`) are
-skipped and may be non-finite. The tree is built on the host and copied to the
-solver's backend. Returns `nothing`.
-"""
-function solve!(sc::BarnesHutSC{T,ORDER}, x, y, z, charge, gamma; mask=nothing) where {T,ORDER}
-    g = T(gamma)
-
-    # Build on the host from active particles in the rest frame.
-    keep = mask === nothing ? eachindex(x) : findall(mask)
-    xs, ys, zs, qs = x[keep], y[keep], z[keep], charge[keep]
-    if !(sc.backend isa CPU)
-        xs, ys, zs, qs = map(Array, (xs, ys, zs, qs))
-    end
-    zs .*= g
-
-    # Cubic root grid covering the active particles
-    xmin, xmax = extrema(xs)
-    ymin, ymax = extrema(ys)
-    zmin, zmax = extrema(zs)
-    ext  = (xmax - xmin, ymax - ymin, zmax - zmin) .* (1 + T(1e-6))
-    emax = max(maximum(ext), eps(T))
-    h0   = max(minimum(e -> e > 0 ? e : emax, ext), emax / sc.max_roots)
-    nr(h) = map(e -> max(1, ceil(Int, e / h)), ext)
-    while prod(nr(h0)) > sc.max_roots
-        h0 *= T(1.1)
-    end
-    nrx, nry, nrz = nr(h0)
-    x0 = (xmin + xmax) / 2 - nrx * h0 / 2
-    y0 = (ymin + ymax) / 2 - nry * h0 / 2
-    z0 = (zmin + zmax) / 2 - nrz * h0 / 2
-
-    D     = sc.params.depth
-    nroot = nrx * nry * nrz
-    hD    = h0 / (1 << D)
-    NXD, NYD, NZD = nrx << D, nry << D, nrz << D
-    ncell = _bh_off(nroot, D + 1)
-    ns    = _bh_nslots(ORDER)
-    tree  = zeros(T, ns * ncell)
-
-    # Accumulate moments directly at every level (O(N*D), no M2M needed)
-    half = T(1 / 2)
-    @inbounds for j in eachindex(xs)
-        iszero(qs[j]) && continue
-        qj  = qs[j]
-        ixD = clamp(_bh_floor_int((xs[j] - x0) / hD), 0, NXD - 1)
-        iyD = clamp(_bh_floor_int((ys[j] - y0) / hD), 0, NYD - 1)
-        izD = clamp(_bh_floor_int((zs[j] - z0) / hD), 0, NZD - 1)
-        for l in 0:D
-            hl = h0 / (1 << l)
-            NX, NY = nrx << l, nry << l
-            ix, iy, iz = ixD >> (D - l), iyD >> (D - l), izD >> (D - l)
-            cell = _bh_off(nroot, l) + (iz * NY + iy) * NX + ix + 1
-            sx = xs[j] - (x0 + (T(ix) + half) * hl)
-            sy = ys[j] - (y0 + (T(iy) + half) * hl)
-            sz = zs[j] - (z0 + (T(iz) + half) * hl)
-            m = (one(T), sx, sy, sz, sx * sx, sy * sy, sz * sz, sx * sy, sx * sz, sy * sz)
-            for s in 1:10
-                tree[(s - 1) * ncell + cell] += qj * m[s]
-            end
-            if ns == 20
-                o = (sx * sx * sx, sy * sy * sy, sz * sz * sz, sx * sx * sy, sx * sx * sz,
-                     sx * sy * sy, sy * sy * sz, sx * sz * sz, sy * sz * sz, sx * sy * sz)
-                for s in 1:10
-                    tree[(s + 9) * ncell + cell] += qj * o[s]
-                end
-            end
-        end
-    end
-
-    # Move the tree to the solver's backend, reusing storage when the size matches
-    if sc.backend isa CPU
-        sc.tree = tree
-    else
-        if length(sc.tree) != length(tree)
-            sc.tree = KernelAbstractions.allocate(sc.backend, T, length(tree))
-        end
-        copyto!(sc.tree, tree)
-    end
-    sc.params = BarnesHutSCParams{T,ORDER}(x0, y0, z0, h0, nrx, nry, nrz, D, ncell, g, sc.params.softening_fraction)
-    return nothing
 end
 
 # ---------------------------------------------------------------------------
