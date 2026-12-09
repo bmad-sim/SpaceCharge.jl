@@ -31,7 +31,7 @@ Direct O(N^2) space-charge solver (exact pairwise sum, optional Plummer
 softening `softening` in rest-frame metres).
 
 `solve!(sc, x, y, z, charge, gamma; mask=nothing)` stores the active sources
-(rest-frame positions and charges) on `backend`, and
+(lab-frame positions and charges) on `backend`, and
 `field!(Ex, Ey, Ez, sc, xt, yt, zt; mask=nothing)` evaluates the lab-frame
 field in V/m at any points. A source located exactly at an evaluation point
 is excluded from that point's sum (so evaluating at the particles excludes the
@@ -45,7 +45,7 @@ mutable struct DirectSC{T<:AbstractFloat,A<:AbstractVector{T}}
     params::DirectSCParams{T}
     xs::A          # source x [m]
     ys::A          # source y [m]
-    zs::A          # source rest-frame z = gamma*z [m]
+    zs::A          # source lab-frame z [m]
     qs::A          # source charge [C]
     softening::T
 end
@@ -66,14 +66,13 @@ Base.show(io::IO, sc::DirectSC{T}) where {T} =
     solve!(sc::DirectSC, x, y, z, charge, gamma; mask=nothing)
 
 Store the active particles (lab-frame positions [m], signed charges [C]) as
-sources, with z converted to the rest frame. Inactive particles
+sources. Inactive particles
 (`mask[i] == false`) are dropped and may be non-finite. Returns `nothing`.
 """
 function solve!(sc::DirectSC{T}, x, y, z, charge, gamma; mask=nothing) where {T}
     g = T(gamma)
 
     sc.xs, sc.ys, sc.zs, sc.qs = _active_sources(x, y, z, charge, mask)
-    sc.zs .*= g
     n = length(sc.xs)
     sc.params = DirectSCParams{T}(g, sc.softening^2, n)
     return nothing
@@ -83,20 +82,21 @@ end
     direct_sc_field(p::DirectSCParams, xs, ys, zs, qs, x, y, z) -> (Ex, Ey, Ez)
 
 Lab-frame electric field [V/m] at one lab-frame point from the sources stored by
-`solve!(::DirectSC, ...)` (`zs` in rest-frame units). Branch free; `x, y, z`
+`solve!(::DirectSC, ...)`. Branch free; `x, y, z`
 may be scalars (CPU or inside a GPU kernel) or `SIMD.Vec` lanes (requires
 SIMD.jl to be loaded).
 """
 @inline function direct_sc_field(p::DirectSCParams{T}, xs, ys, zs, qs, x, y, z) where {T}
-    zr = p.gamma * z
-    Ex = zero(zr)
-    Ey = zero(zr)
-    Ez = zero(zr)
+    Ex = zero(z)
+    Ey = zero(z)
+    Ez = zero(z)
     soft2 = p.soft2
     @inbounds for j in 1:p.n
         Rx = x  - xs[j]
         Ry = y  - ys[j]
-        Rz = zr - zs[j]
+        # Subtract before boosting so a fused multiply-subtract cannot
+        # leave a spurious separation at a particle's own position.
+        Rz = p.gamma * (z - zs[j])
         r2 = Rx * Rx + Ry * Ry + Rz * Rz
         s2 = r2 + soft2
         # Coincident source (self term): weight 0 by select; the unselected
