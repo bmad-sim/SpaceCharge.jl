@@ -32,7 +32,7 @@ softening). Specify `softening_length` in rest-frame metres.
 
 `solve!(sc, x, y, z, charge, gamma; mask=nothing)` stores the active sources
 (lab-frame positions and charges) on `backend`, and
-`field!(Ex, Ey, Ez, sc, xt, yt, zt; mask=nothing)` evaluates the lab-frame
+`field!(Ex, Ey, Ez, sc, x, y, z; mask=nothing)` evaluates the lab-frame
 field in V/m at any points. A source located exactly at an evaluation point
 is excluded from that point's sum (so evaluating at the particles excludes the
 self-interaction).
@@ -159,13 +159,13 @@ function _direct_field!(Ex, Ey, Ez, B, scale, sc, xt, yt, zt, mask)
     return nothing
 end
 
-function field!(Ex, Ey, Ez, sc::DirectSC, xt, yt, zt; mask=nothing)
-    _direct_field!(Ex, Ey, Ez, nothing, nothing, sc, xt, yt, zt, mask)
+function field!(Ex, Ey, Ez, sc::DirectSC, x, y, z; mask=nothing)
+    _direct_field!(Ex, Ey, Ez, nothing, nothing, sc, x, y, z, mask)
     return Ex, Ey, Ez
 end
 
-function field!(Ex, Ey, Ez, Bx, By, Bz, sc::DirectSC{T}, xt, yt, zt, beta; mask=nothing) where T
+function field!(Ex, Ey, Ez, Bx, By, Bz, sc::DirectSC{T}, x, y, z, beta; mask=nothing) where T
     scale = T(beta) / T(C_LIGHT)
-    _direct_field!(Ex, Ey, Ez, (Bx, By, Bz), scale, sc, xt, yt, zt, mask)
+    _direct_field!(Ex, Ey, Ez, (Bx, By, Bz), scale, sc, x, y, z, mask)
     return Ex, Ey, Ez, Bx, By, Bz
 end

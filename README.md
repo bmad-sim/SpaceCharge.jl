@@ -44,11 +44,11 @@ The shared interface separates preparing a field from evaluating it:
 - `solve!(solver, x, y, z, charge, gamma; mask=nothing)` prepares the field
   from particle coordinates and charges. The Lorentz factor `gamma` must be finite
   and at least 1.
-- `field!(Ex, Ey, Ez, solver, xt, yt, zt; mask=nothing)` evaluates the prepared
+- `field!(Ex, Ey, Ez, solver, x, y, z; mask=nothing)` evaluates the prepared
   field at the supplied points. It overwrites your output vectors and returns
   `(Ex, Ey, Ez)`. Call `solve!` first, then call `field!` to evaluate the field
   without computing the field again.
-- `field!(Ex, Ey, Ez, Bx, By, Bz, solver, xt, yt, zt, beta; mask=nothing)`
+- `field!(Ex, Ey, Ez, Bx, By, Bz, solver, x, y, z, beta; mask=nothing)`
   also returns the magnetic field in tesla. Pass the signed longitudinal
   velocity divided by the speed of light. FFTIGF accounts for the opposite
   image velocity when cathode images are enabled.

@@ -16,8 +16,8 @@ These preconditions are assumed on every call.
 function solve! end
 
 """
-    field!(Ex, Ey, Ez, solver, xt, yt, zt; mask=nothing)
-    field!(Ex, Ey, Ez, Bx, By, Bz, solver, xt, yt, zt, beta; mask=nothing)
+    field!(Ex, Ey, Ez, solver, x, y, z; mask=nothing)
+    field!(Ex, Ey, Ez, Bx, By, Bz, solver, x, y, z, beta; mask=nothing)
 
 Call solve! first. The six-output form also writes B in tesla and returns
 all six vectors. Supply the signed longitudinal beta = v_z/c in the solver

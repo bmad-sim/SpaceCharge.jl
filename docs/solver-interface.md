@@ -10,7 +10,7 @@ supported devices are specific to each solver.
 
 ```julia
 solve!(solver, x, y, z, charge, gamma; mask=nothing)
-field!(Ex, Ey, Ez, solver, xt, yt, zt; mask=nothing)
+field!(Ex, Ey, Ez, solver, x, y, z; mask=nothing)
 ```
 
 `solve!` computes the space charge field from particle positions and charge.
@@ -75,8 +75,8 @@ function solve!(solver::MySolver, x, y, z, charge, gamma; mask=nothing)
     return nothing
 end
 
-function field!(Ex, Ey, Ez, solver::MySolver, xt, yt, zt; mask=nothing)
-    _evaluate!(Ex, Ey, Ez, solver, xt, yt, zt; mask)
+function field!(Ex, Ey, Ez, solver::MySolver, x, y, z; mask=nothing)
+    _evaluate!(Ex, Ey, Ez, solver, x, y, z; mask)
     return Ex, Ey, Ez
 end
 ```
@@ -102,7 +102,7 @@ They do not become requirements for other implementations.
 ## Electromagnetic evaluation
 
 Solvers used for time tracking also implement
-`field!(Ex, Ey, Ez, Bx, By, Bz, solver, xt, yt, zt, beta; mask=nothing)`.
+`field!(Ex, Ey, Ez, Bx, By, Bz, solver, x, y, z, beta; mask=nothing)`.
 The solver supplies B in tesla for the signed longitudinal velocity beta times c.
 Return all six output vectors. Callers establish array compatibility and physical
 preconditions before entering the computation loop.

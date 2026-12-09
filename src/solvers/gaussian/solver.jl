@@ -47,7 +47,7 @@ GaussianSCParams{T}() where {T} = GaussianSCParams{T}(ntuple(_ -> zero(T), 9)...
 
 Gaussian space-charge solver. `solve!(sc, x, y, z, charge, gamma; mask=nothing)`
 fits the active particles and stores the fit in `sc.params`;
-`field!(Ex, Ey, Ez, sc, xt, yt, zt; mask=nothing)` evaluates the lab-frame
+`field!(Ex, Ey, Ez, sc, x, y, z; mask=nothing)` evaluates the lab-frame
 field in V/m. Works with CPU and GPU arrays. With SIMD.jl loaded, dense CPU
 vectors are evaluated SIMD lanes at a time.
 
@@ -240,13 +240,13 @@ function _gsc_field!(Ex, Ey, Ez, B, scale, sc, xt, yt, zt, mask)
     return nothing
 end
 
-function field!(Ex, Ey, Ez, sc::GaussianSC, xt, yt, zt; mask=nothing)
-    _gsc_field!(Ex, Ey, Ez, nothing, nothing, sc, xt, yt, zt, mask)
+function field!(Ex, Ey, Ez, sc::GaussianSC, x, y, z; mask=nothing)
+    _gsc_field!(Ex, Ey, Ez, nothing, nothing, sc, x, y, z, mask)
     return Ex, Ey, Ez
 end
 
-function field!(Ex, Ey, Ez, Bx, By, Bz, sc::GaussianSC{T}, xt, yt, zt, beta; mask=nothing) where T
+function field!(Ex, Ey, Ez, Bx, By, Bz, sc::GaussianSC{T}, x, y, z, beta; mask=nothing) where T
     scale = T(beta) / T(C_LIGHT)
-    _gsc_field!(Ex, Ey, Ez, (Bx, By, Bz), scale, sc, xt, yt, zt, mask)
+    _gsc_field!(Ex, Ey, Ez, (Bx, By, Bz), scale, sc, x, y, z, mask)
     return Ex, Ey, Ez, Bx, By, Bz
 end

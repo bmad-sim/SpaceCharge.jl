@@ -79,7 +79,7 @@ end
 - `softening_fraction`      : minimum near-field softening, in units of the leaf size
 
 `solve!(sc, x, y, z, charge, gamma; mask=nothing)` builds the tree (on the host,
-then copied to `backend`), and `field!(Ex, Ey, Ez, sc, xt, yt, zt; mask=nothing)`
+then copied to `backend`), and `field!(Ex, Ey, Ez, sc, x, y, z; mask=nothing)`
 evaluates the lab-frame field in V/m. Evaluation points should lie inside the
 box spanned by the particles of the last `solve!` (points outside are clamped
 to the nearest leaf and are only approximate).
@@ -301,13 +301,13 @@ function _bh_field!(Ex, Ey, Ez, B, scale, sc, xt, yt, zt, mask)
     return nothing
 end
 
-function field!(Ex, Ey, Ez, sc::BarnesHutSC, xt, yt, zt; mask=nothing)
-    _bh_field!(Ex, Ey, Ez, nothing, nothing, sc, xt, yt, zt, mask)
+function field!(Ex, Ey, Ez, sc::BarnesHutSC, x, y, z; mask=nothing)
+    _bh_field!(Ex, Ey, Ez, nothing, nothing, sc, x, y, z, mask)
     return Ex, Ey, Ez
 end
 
-function field!(Ex, Ey, Ez, Bx, By, Bz, sc::BarnesHutSC{T}, xt, yt, zt, beta; mask=nothing) where T
+function field!(Ex, Ey, Ez, Bx, By, Bz, sc::BarnesHutSC{T}, x, y, z, beta; mask=nothing) where T
     scale = T(beta) / T(C_LIGHT)
-    _bh_field!(Ex, Ey, Ez, (Bx, By, Bz), scale, sc, xt, yt, zt, mask)
+    _bh_field!(Ex, Ey, Ez, (Bx, By, Bz), scale, sc, x, y, z, mask)
     return Ex, Ey, Ez, Bx, By, Bz
 end
