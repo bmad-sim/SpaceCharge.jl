@@ -96,3 +96,33 @@ function run_electromagnetic_field_tests(backend=CPU())
         end
     end
 end
+
+function run_free_space_field_tests(backend=CPU())
+    @testset "Free-space electromagnetic fields on $backend" begin
+        for S in (GaussianSC, BarnesHutSC, DirectSC), T in (Float32, Float64)
+            sc = S(; T, backend)
+            # Include a full SIMD packet, a scalar tail and an inactive row.
+            x = test_array(backend, T.(collect(-4:4)) .* T(1e-3))
+            y = test_array(backend, T[1,0,-2,1,2,1,0,1,-1] .* T(1e-3))
+            z = reverse(x)
+            q = similar(x)
+            fill!(q, T(-1e-12))
+            mask = test_array(backend, Bool[1,0,1,1,1,1,1,1,1])
+            gamma = T(2)
+            @test solve!(sc, x, y, z, q, gamma; mask) === nothing
+            E = ntuple(_ -> similar(x), 3)
+            EB = ntuple(_ -> similar(x), 6)
+            field!(E..., sc, x, y, z; mask)
+            for beta in (sqrt(T(0.75)), -sqrt(T(0.75)))
+                @test field!(EB..., sc, x, y, z, beta; mask) === EB
+                result = map(Array, EB)
+                @test all(isapprox.(result[1:3], map(Array, E)))
+                @test all(v -> iszero(v[2]), result)
+                scale = beta / T(C_LIGHT)
+                @test result[4] ≈ -scale .* result[2]
+                @test result[5] ≈ scale .* result[1]
+                @test all(iszero, result[6])
+            end
+        end
+    end
+end

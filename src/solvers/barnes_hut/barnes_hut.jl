@@ -94,7 +94,6 @@ mutable struct BarnesHutSC{T<:AbstractFloat,ORDER,A<:AbstractVector{T},B}
     tree::A
     backend::B
     max_roots::Int
-    solved::Bool
 end
 
 function BarnesHutSC(; T::Type{<:AbstractFloat}=Float64, backend=CPU(), depth::Integer=3,
@@ -108,13 +107,12 @@ function BarnesHutSC(; T::Type{<:AbstractFloat}=Float64, backend=CPU(), depth::I
     p = BarnesHutSCParams{T,Int(order)}(zero(T), zero(T), zero(T), one(T), 1, 1, 1,
                                         Int(depth), 0, one(T), T(softening_fraction))
     tree = KernelAbstractions.zeros(backend, T, 0)
-    return BarnesHutSC{T,Int(order),typeof(tree),typeof(backend)}(p, tree, backend, Int(max_roots), false)
+    return BarnesHutSC{T,Int(order),typeof(tree),typeof(backend)}(p, tree, backend, Int(max_roots))
 end
 
 Base.show(io::IO, sc::BarnesHutSC{T,ORDER}) where {T,ORDER} =
     print(io, "BarnesHutSC{", T, "}(depth=", sc.params.depth, ", order=", ORDER,
-          ", roots=", sc.params.nrx, "x", sc.params.nry, "x", sc.params.nrz, ", ",
-          sc.solved ? "solved" : "unsolved", ")")
+          ", roots=", sc.params.nrx, "x", sc.params.nry, "x", sc.params.nrz, ")")
 
 @inline _bh_off(nroot, l) = nroot * (((1 << (3 * l)) - 1) ÷ 7)
 @inline _bh_nslots(order) = order >= 3 ? 20 : 10
@@ -243,9 +241,9 @@ inside a GPU kernel) or `SIMD.Vec` lanes (requires SIMD.jl to be loaded).
         Rz = zr - (z0 + (T(rz) + half) * h0)
         fx, fy, fz = _bh_multipole(tree, cell, ncell, Rx, Ry, Rz, order, T)
         # Masked-out cells may be singular: select, don't multiply
-        Ex += _gsc_sel(far, fx, zero(fx))
-        Ey += _gsc_sel(far, fy, zero(fy))
-        Ez += _gsc_sel(far, fz, zero(fz))
+        Ex += _select(far, fx, zero(fx))
+        Ey += _select(far, fy, zero(fy))
+        Ez += _select(far, fz, zero(fz))
     end
 
     # ---- Levels 1..D: fixed 6x6x6 interaction blocks ----
@@ -281,9 +279,9 @@ inside a GPU kernel) or `SIMD.Vec` lanes (requires SIMD.jl to be loaded).
             Ry = y  - (y0 + (_bh_float(cyc, T) + half) * hl)
             Rz = zr - (z0 + (_bh_float(czc, T) + half) * hl)
             fx, fy, fz = _bh_multipole(tree, cell, ncell, Rx, Ry, Rz, order, T)
-            Ex += _gsc_sel(use, fx, zero(fx))
-            Ey += _gsc_sel(use, fy, zero(fy))
-            Ez += _gsc_sel(use, fz, zero(fz))
+            Ex += _select(use, fx, zero(fx))
+            Ey += _select(use, fy, zero(fy))
+            Ez += _select(use, fz, zero(fz))
         end
     end
 
@@ -304,7 +302,7 @@ inside a GPU kernel) or `SIMD.Vec` lanes (requires SIMD.jl to be loaded).
         Q   = _bh_gather(tree, cell)
         # All moments vanish with Q; dividing by 1 there keeps the cell finite.
         # Signed charge is fine as long as a cell's charges share one sign.
-        Qs  = _gsc_sel(Q == 0, zero(Q) + 1, Q)
+        Qs  = _select(Q == 0, zero(Q) + 1, Q)
         mx  = _bh_gather(tree,     ncell + cell) / Qs     # centre of charge - cell centre
         my  = _bh_gather(tree, 2 * ncell + cell) / Qs
         mz  = _bh_gather(tree, 3 * ncell + cell) / Qs
@@ -318,14 +316,13 @@ inside a GPU kernel) or `SIMD.Vec` lanes (requires SIMD.jl to be loaded).
         s2  = Rx * Rx + Ry * Ry + Rz * Rz + eps2
         fac = Q / (s2 * sqrt(s2))
 
-        Ex += _gsc_sel(inb, fac * Rx, zero(Rx))
-        Ey += _gsc_sel(inb, fac * Ry, zero(Ry))
-        Ez += _gsc_sel(inb, fac * Rz, zero(Rz))
+        Ex += _select(inb, fac * Rx, zero(Rx))
+        Ey += _select(inb, fac * Ry, zero(Ry))
+        Ez += _select(inb, fac * Rz, zero(Rz))
     end
 
     # Rest frame -> lab frame, times k = 1/(4 pi eps0)
-    # (EPS_0 is in 1/(eV*m); EPS_0 * E_CHARGE is the SI permittivity in F/m)
-    k = T(inv(4pi * EPS_0 * E_CHARGE))
+    k = _coulomb_constant(T)
     return k * p.gamma * Ex, k * p.gamma * Ey, k * Ez
 end
 
@@ -424,7 +421,6 @@ function solve!(sc::BarnesHutSC{T,ORDER}, x, y, z, charge, gamma; mask=nothing) 
         copyto!(sc.tree, tree)
     end
     sc.params = BarnesHutSCParams{T,ORDER}(x0, y0, z0, h0, nrx, nry, nrz, D, ncell, g, sc.params.softening_fraction)
-    sc.solved = true
     return nothing
 end
 
@@ -432,50 +428,57 @@ end
 # field!
 # ---------------------------------------------------------------------------
 
-@kernel function _bh_field_kernel!(Ex, Ey, Ez, p, tree, xt, yt, zt, mask)
-    i = @index(Global, Linear)
-    if _is_included(mask, i)
-        @inbounds ex, ey, ez = barnes_hut_sc_field(p, tree, xt[i], yt[i], zt[i])
-        @inbounds Ex[i] = ex; @inbounds Ey[i] = ey; @inbounds Ez[i] = ez
-    else
-        @inbounds Ex[i] = zero(eltype(Ex)); @inbounds Ey[i] = zero(eltype(Ey)); @inbounds Ez[i] = zero(eltype(Ez))
-    end
-end
-
-# Scalar CPU evaluation over the index range `r`
-function _bh_field_range!(Ex, Ey, Ez, p, tree, xt, yt, zt, mask, r)
-    @inbounds for i in r
+@inline function _bh_field_row!(Ex, Ey, Ez, B, scale, p, tree, xt, yt, zt, mask, i)
+    @inbounds begin
         if _is_included(mask, i)
-            Ex[i], Ey[i], Ez[i] = barnes_hut_sc_field(p, tree, xt[i], yt[i], zt[i])
+            ex, ey, ez = barnes_hut_sc_field(p, tree, xt[i], yt[i], zt[i])
         else
-            Ex[i] = zero(eltype(Ex)); Ey[i] = zero(eltype(Ey)); Ez[i] = zero(eltype(Ez))
+            ex = ey = ez = zero(eltype(Ex))
+        end
+        Ex[i], Ey[i], Ez[i] = ex, ey, ez
+        if B !== nothing
+            Bx, By, Bz = B
+            Bx[i], By[i], Bz[i] = _magnetic_field(ex, ey, scale)
         end
     end
     return nothing
 end
 
-# CPU evaluation. SpaceChargeSIMDExt adds a more specific SIMD method for dense vectors.
-_bh_field_cpu!(Ex, Ey, Ez, p, tree, xt, yt, zt, mask) =
-    _bh_field_range!(Ex, Ey, Ez, p, tree, xt, yt, zt, mask, eachindex(xt))
+@kernel function _bh_field_kernel!(Ex, Ey, Ez, B, scale, p, tree, xt, yt, zt, mask)
+    i = @index(Global, Linear)
+    _bh_field_row!(Ex, Ey, Ez, B, scale, p, tree, xt, yt, zt, mask, i)
+end
 
-"""
-    field!(Ex, Ey, Ez, sc::BarnesHutSC, xt, yt, zt; mask=nothing)
+function _bh_field_range!(Ex, Ey, Ez, B, scale, p, tree, xt, yt, zt, mask, r)
+    for i in r
+        _bh_field_row!(Ex, Ey, Ez, B, scale, p, tree, xt, yt, zt, mask, i)
+    end
+    return nothing
+end
 
-Evaluate the field prepared by the last `solve!` at the lab-frame points
-`(xt, yt, zt)`, overwriting and returning `(Ex, Ey, Ez)` in V/m. Inactive
-points (`mask[i] == false`) get zero field and their coordinates are not used.
-GPU arrays use a KernelAbstractions kernel; with SIMD.jl loaded, dense CPU
-vectors are evaluated SIMD lanes at a time.
-"""
-function field!(Ex, Ey, Ez, sc::BarnesHutSC, xt, yt, zt; mask=nothing)
-    _gsc_check((xt, yt, zt, Ex, Ey, Ez), mask)
-    sc.solved || throw(ArgumentError("call solve! before field!"))
-    isempty(xt) && return (Ex, Ey, Ez)
+# SpaceChargeSIMDExt specializes this method for dense vectors.
+_bh_field_cpu!(Ex, Ey, Ez, B, scale, p, tree, xt, yt, zt, mask) =
+    _bh_field_range!(Ex, Ey, Ez, B, scale, p, tree, xt, yt, zt, mask, eachindex(xt))
+
+function _bh_field!(Ex, Ey, Ez, B, scale, sc, xt, yt, zt, mask)
+    isempty(xt) && return nothing
     backend = get_backend(xt)
     if backend isa CPU
-        _bh_field_cpu!(Ex, Ey, Ez, sc.params, sc.tree, xt, yt, zt, mask)
+        _bh_field_cpu!(Ex, Ey, Ez, B, scale, sc.params, sc.tree, xt, yt, zt, mask)
     else
-        _bh_field_kernel!(backend)(Ex, Ey, Ez, sc.params, sc.tree, xt, yt, zt, mask; ndrange=length(xt))
+        _bh_field_kernel!(backend)(Ex, Ey, Ez, B, scale, sc.params, sc.tree,
+                                      xt, yt, zt, mask; ndrange=length(xt))
     end
+    return nothing
+end
+
+function field!(Ex, Ey, Ez, sc::BarnesHutSC, xt, yt, zt; mask=nothing)
+    _bh_field!(Ex, Ey, Ez, nothing, nothing, sc, xt, yt, zt, mask)
     return Ex, Ey, Ez
+end
+
+function field!(Ex, Ey, Ez, Bx, By, Bz, sc::BarnesHutSC{T}, xt, yt, zt, beta; mask=nothing) where T
+    scale = T(beta) / T(C_LIGHT)
+    _bh_field!(Ex, Ey, Ez, (Bx, By, Bz), scale, sc, xt, yt, zt, mask)
+    return Ex, Ey, Ez, Bx, By, Bz
 end

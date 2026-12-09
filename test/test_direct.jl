@@ -101,8 +101,6 @@ function run_direct_tests()
         @testset "errors" begin
             @test_throws ArgumentError DirectSC(; softening = -1)
             sc3 = DirectSC()
-            e = zeros(3)
-            @test_throws ArgumentError field!(e, copy(e), copy(e), sc3, e, e, e)
             @test_throws ArgumentError solve!(sc3, xs, ys, zs, q, 0.5)
             @test_throws ArgumentError solve!(sc3, xs, ys, zs, q, 1; mask = falses(n))
             @test_throws DimensionMismatch solve!(sc3, xs, ys, zs[1:end-1], q, 1)

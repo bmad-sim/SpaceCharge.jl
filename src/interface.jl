@@ -20,9 +20,6 @@ Active evaluation points must be finite and inside the solver's closed bounds.
 """
 function field! end
 
-@inline _is_included(::Nothing, i) = true
-@inline _is_included(mask, i) = @inbounds mask[i]
-
 function _check_arrays(owner, arrays::Tuple, mask)
     backend = get_backend(owner)
     for a in arrays

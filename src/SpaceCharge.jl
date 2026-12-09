@@ -8,6 +8,7 @@ using LinearAlgebra: mul!
 using AtomicAndPhysicalConstants: C_LIGHT, EPS_0, E_CHARGE
 
 include("interface.jl")
+include("common.jl")
 include("solvers/fftigf/solver.jl")
 include("solvers/fftigf/workspace.jl")
 include("solvers/fftigf/deposition.jl")

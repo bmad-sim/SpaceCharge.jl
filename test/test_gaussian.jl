@@ -147,8 +147,6 @@ function run_gaussian_tests()
 
         @testset "errors" begin
             sc3 = GaussianSC()
-            e = zeros(3)
-            @test_throws ArgumentError field!(e, copy(e), copy(e), sc3, e, e, e)
             @test_throws ArgumentError solve!(sc3, xs, ys, zs, zero(q), 1)
             @test_throws ArgumentError solve!(sc3, xs, ys, zs, q, 0.5)
             @test_throws ArgumentError solve!(sc3, xs, ys, zeros(n), q, 1)      # no length

@@ -48,11 +48,13 @@ CUDA_AVAILABLE && include("test_gpu.jl")
     run_barnes_hut_tests()
     run_direct_tests()
     run_electromagnetic_field_tests()
+    run_free_space_field_tests()
     
     # GPU tests only if CUDA is available
     if CUDA_AVAILABLE
         run_gpu_tests()
         run_electromagnetic_field_tests(CUDABackend())
+        run_free_space_field_tests(CUDABackend())
         run_unsafe_tests(CUDABackend())
         run_potential_reference_tests(CUDABackend())
         run_solver_reuse_tests(CUDABackend())

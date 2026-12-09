@@ -57,18 +57,17 @@ kernel, with `SpaceCharge.gaussian_sc_field(sc.params, x, y, z)`.
 """
 mutable struct GaussianSC{T<:AbstractFloat}
     params::GaussianSCParams{T}
-    solved::Bool
 end
 
 function GaussianSC(; T::Type{<:AbstractFloat}=Float64, backend=CPU())
     T in (Float32, Float64) || throw(ArgumentError("GaussianSC supports Float32 and Float64"))
     # The fit contains only scalars. Evaluation follows the target arrays.
     backend isa Union{CPU,GPU} || throw(ArgumentError("unsupported backend"))
-    return GaussianSC{T}(GaussianSCParams{T}(), false)
+    return GaussianSC{T}(GaussianSCParams{T}())
 end
 
 Base.show(io::IO, sc::GaussianSC{T}) where {T} =
-    print(io, "GaussianSC{", T, "}(", sc.solved ? "solved" : "unsolved", ")")
+    print(io, "GaussianSC{", T, "}()")
 
 function _gsc_check(arrays::Tuple, mask)
     a1 = first(arrays)
@@ -140,7 +139,6 @@ function solve!(sc::GaussianSC{T}, x, y, z, charge, gamma; mask=nothing) where {
     sig_v = max(sig_v, T(GSC_FLAT_FLOOR) * sig_u)
 
     sc.params = GaussianSCParams{T}(Q, x0, y0, z0, T(cos_t), T(sin_t), sig_u, sig_v, sig_z, g)
-    sc.solved = true
     return nothing
 end
 
@@ -148,13 +146,10 @@ end
 # Branch-free building blocks (scalar / GPU / SIMD.Vec)
 # ---------------------------------------------------------------------------
 
-# Lane-wise select. Scalar Bool: ifelse. SIMD.Vec{N,Bool}: see SpaceChargeSIMDExt.
-@inline _gsc_sel(m::Bool, a, b) = ifelse(m, a, b)
-
 # 1 - exp(-a) without cancellation for small a (expm1 has no SIMD.Vec method).
 @inline function _gsc_one_minus_exp_neg(a, ::Type{T}) where {T}
     series = a * (1 - a * (T(1/2) - a * (T(1/6) - a / 24)))
-    return _gsc_sel(a < T(1e-3), series, 1 - exp(-a))
+    return _select(a < T(1e-3), series, 1 - exp(-a))
 end
 
 # Weideman's coefficients for w(z) (SIAM J. Numer. Anal. 31, 1497 (1994)).
@@ -240,15 +235,14 @@ Branch free; `x, y, z` may be scalars (CPU or inside a GPU kernel) or
     r2  = Ua * Ua + Va * Va + floatmin(T)
     f   = 2 * _gsc_one_minus_exp_neg(r2 / (2 * sr2), T) / r2
 
-    Eu = _gsc_sel(is_round, f * Ua, Eu_ell)
-    Ev = _gsc_sel(is_round, f * Va, Ev_ell)
-    Eu = _gsc_sel(U < 0, -Eu, Eu)
-    Ev = _gsc_sel(V < 0, -Ev, Ev)
+    Eu = _select(is_round, f * Ua, Eu_ell)
+    Ev = _select(is_round, f * Va, Ev_ell)
+    Eu = _select(U < 0, -Eu, Eu)
+    Ev = _select(V < 0, -Ev, Ev)
 
     # Line density lambda(z) [C/m] times k = 1/(4 pi eps0) [V m/C]
-    # (EPS_0 is in 1/(eV*m); EPS_0 * E_CHARGE is the SI permittivity in F/m)
     lam   = p.Q * exp(-dz * dz / (2 * p.sig_z * p.sig_z)) / (sqrt(T(2pi)) * p.sig_z)
-    scale = T(inv(4pi * EPS_0 * E_CHARGE)) * lam
+    scale = _coulomb_constant(T) * lam
 
     Ex = scale * (p.cos_t * Eu - p.sin_t * Ev)
     Ey = scale * (p.sin_t * Eu + p.cos_t * Ev)
@@ -259,50 +253,57 @@ end
 # field!
 # ---------------------------------------------------------------------------
 
-@kernel function _gsc_field_kernel!(Ex, Ey, Ez, p, xt, yt, zt, mask)
-    i = @index(Global, Linear)
-    if _is_included(mask, i)
-        @inbounds ex, ey, ez = gaussian_sc_field(p, xt[i], yt[i], zt[i])
-        @inbounds Ex[i] = ex; @inbounds Ey[i] = ey; @inbounds Ez[i] = ez
-    else
-        @inbounds Ex[i] = zero(eltype(Ex)); @inbounds Ey[i] = zero(eltype(Ey)); @inbounds Ez[i] = zero(eltype(Ez))
-    end
-end
-
-# Scalar CPU evaluation over the index range `r`
-function _gsc_field_range!(Ex, Ey, Ez, p, xt, yt, zt, mask, r)
-    @inbounds for i in r
+@inline function _gsc_field_row!(Ex, Ey, Ez, B, scale, p, xt, yt, zt, mask, i)
+    @inbounds begin
         if _is_included(mask, i)
-            Ex[i], Ey[i], Ez[i] = gaussian_sc_field(p, xt[i], yt[i], zt[i])
+            ex, ey, ez = gaussian_sc_field(p, xt[i], yt[i], zt[i])
         else
-            Ex[i] = zero(eltype(Ex)); Ey[i] = zero(eltype(Ey)); Ez[i] = zero(eltype(Ez))
+            ex = ey = ez = zero(eltype(Ex))
+        end
+        Ex[i], Ey[i], Ez[i] = ex, ey, ez
+        if B !== nothing
+            Bx, By, Bz = B
+            Bx[i], By[i], Bz[i] = _magnetic_field(ex, ey, scale)
         end
     end
     return nothing
 end
 
-# CPU evaluation. SpaceChargeSIMDExt adds a more specific SIMD method for dense vectors.
-_gsc_field_cpu!(Ex, Ey, Ez, p, xt, yt, zt, mask) =
-    _gsc_field_range!(Ex, Ey, Ez, p, xt, yt, zt, mask, eachindex(xt))
+@kernel function _gsc_field_kernel!(Ex, Ey, Ez, B, scale, p, xt, yt, zt, mask)
+    i = @index(Global, Linear)
+    _gsc_field_row!(Ex, Ey, Ez, B, scale, p, xt, yt, zt, mask, i)
+end
 
-"""
-    field!(Ex, Ey, Ez, sc::GaussianSC, xt, yt, zt; mask=nothing)
+function _gsc_field_range!(Ex, Ey, Ez, B, scale, p, xt, yt, zt, mask, r)
+    for i in r
+        _gsc_field_row!(Ex, Ey, Ez, B, scale, p, xt, yt, zt, mask, i)
+    end
+    return nothing
+end
 
-Evaluate the field prepared by the last `solve!` at `(xt, yt, zt)`, overwriting
-and returning `(Ex, Ey, Ez)` in V/m. Inactive points (`mask[i] == false`) get
-zero field and their coordinates are not used. GPU arrays use a
-KernelAbstractions kernel; with SIMD.jl loaded, dense CPU vectors are evaluated
-SIMD lanes at a time.
-"""
-function field!(Ex, Ey, Ez, sc::GaussianSC, xt, yt, zt; mask=nothing)
-    _gsc_check((xt, yt, zt, Ex, Ey, Ez), mask)
-    sc.solved || throw(ArgumentError("call solve! before field!"))
-    isempty(xt) && return (Ex, Ey, Ez)
+# SpaceChargeSIMDExt specializes this method for dense vectors.
+_gsc_field_cpu!(Ex, Ey, Ez, B, scale, p, xt, yt, zt, mask) =
+    _gsc_field_range!(Ex, Ey, Ez, B, scale, p, xt, yt, zt, mask, eachindex(xt))
+
+function _gsc_field!(Ex, Ey, Ez, B, scale, sc, xt, yt, zt, mask)
+    isempty(xt) && return nothing
     backend = get_backend(xt)
     if backend isa CPU
-        _gsc_field_cpu!(Ex, Ey, Ez, sc.params, xt, yt, zt, mask)
+        _gsc_field_cpu!(Ex, Ey, Ez, B, scale, sc.params, xt, yt, zt, mask)
     else
-        _gsc_field_kernel!(backend)(Ex, Ey, Ez, sc.params, xt, yt, zt, mask; ndrange=length(xt))
+        _gsc_field_kernel!(backend)(Ex, Ey, Ez, B, scale, sc.params,
+                                      xt, yt, zt, mask; ndrange=length(xt))
     end
+    return nothing
+end
+
+function field!(Ex, Ey, Ez, sc::GaussianSC, xt, yt, zt; mask=nothing)
+    _gsc_field!(Ex, Ey, Ez, nothing, nothing, sc, xt, yt, zt, mask)
     return Ex, Ey, Ez
+end
+
+function field!(Ex, Ey, Ez, Bx, By, Bz, sc::GaussianSC{T}, xt, yt, zt, beta; mask=nothing) where T
+    scale = T(beta) / T(C_LIGHT)
+    _gsc_field!(Ex, Ey, Ez, (Bx, By, Bz), scale, sc, xt, yt, zt, mask)
+    return Ex, Ey, Ez, Bx, By, Bz
 end
