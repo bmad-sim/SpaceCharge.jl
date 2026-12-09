@@ -84,7 +84,7 @@ function run_electromagnetic_field_tests(backend=CPU())
             # the image; the midpoint probe also exercises all eight corners.
             @test result[4][2] ≈ -scale * (2free_field[2][2] - result[2][2]) rtol=tol
             @test result[5][2] ≈ scale * (2free_field[1][2] - result[1][2]) rtol=tol
-            @test unsafe_field!(output..., cathode, xp, yp, zp, -beta; mask) === output
+            @test field!(output..., cathode, xp, yp, zp, -beta; mask) === output
             reversed = map(Array, output)
             @test reversed[1:3] == result[1:3]
             @test reversed[4:6] == map(-, result[4:6])

@@ -145,12 +145,5 @@ function run_gaussian_tests()
             @test Float64.(E32[2]) ≈ S[2] rtol = 1e-3
         end
 
-        @testset "errors" begin
-            sc3 = GaussianSC()
-            @test_throws ArgumentError solve!(sc3, xs, ys, zs, zero(q), 1)
-            @test_throws ArgumentError solve!(sc3, xs, ys, zs, q, 0.5)
-            @test_throws ArgumentError solve!(sc3, xs, ys, zeros(n), q, 1)      # no length
-            @test_throws DimensionMismatch solve!(sc3, xs, ys, zs[1:end-1], q, 1)
-        end
     end
 end

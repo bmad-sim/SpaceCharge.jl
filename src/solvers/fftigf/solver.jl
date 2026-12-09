@@ -98,26 +98,6 @@ function _particle_bounds(x, y, z, mask=nothing)
     return mapreduce(identity, combine, points; init)
 end
 
-function _checked_grid_geometry(sc::FFTIGF{T}, bounds) where T
-    lo, hi = bounds
-    length(lo) == length(hi) == 3 || throw(ArgumentError("bounds need three coordinates"))
-    lo, hi = Tuple(T.(lo)), Tuple(T.(hi))
-    all(isfinite, lo) && all(isfinite, hi) && all(hi .> lo) ||
-        throw(ArgumentError("bounds must be finite with hi > lo"))
-    delta = (hi .- lo) ./ (sc.grid_size .- 1)
-    all(d -> isfinite(d) && d > 0 && isfinite(inv(d)), delta) ||
-        throw(ArgumentError("grid spacing must be finite and positive"))
-    return lo, hi, delta
-end
-
-# Compute padded grid bounds without changing the solver.
-function _grid_bounds_from_particles(sc::FFTIGF{T}, x, y, z, mask) where T
-    particle_bounds = _particle_bounds(x, y, z, mask)
-    lo, hi = particle_bounds.lo, particle_bounds.hi
-    all(isfinite, lo) && all(isfinite, hi) || throw(ArgumentError("active particle coordinates must be finite"))
-    return _padded_grid_bounds(sc, lo, hi)
-end
-
 function _padded_grid_bounds(sc::FFTIGF{T}, lo, hi) where T
     n = sc.grid_size
     pairs = ntuple(3) do k
@@ -139,34 +119,7 @@ function _padded_grid_bounds(sc::FFTIGF{T}, lo, hi) where T
     return first.(pairs), last.(pairs)
 end
 
-function _check_particle_presence(x, mask)
-    (isempty(x) || (mask !== nothing && !any(mask))) &&
-        throw(ArgumentError("at least one active particle is required"))
-    return nothing
-end
-
-function solve!(sc::FFTIGF, x, y, z, charge, gamma; mask=nothing, bounds=nothing)
-    _check_arrays(sc.rho, (x, y, z, charge), mask)
-    g = _gamma(eltype(sc.rho), gamma)
-    _check_particle_presence(x, mask)
-    if bounds === nothing
-        bounds = _grid_bounds_from_particles(sc, x, y, z, mask)
-    end
-    return _unsafe_solve!(sc, x, y, z, charge, g, mask, _checked_grid_geometry(sc, bounds))
-end
-
-"""
-    unsafe_solve!(solver::FFTIGF, x, y, z, charge, gamma; mask=nothing, bounds=nothing)
-
-Like `solve!`, without input validation. The caller guarantees matching one-based
-axes, solver precision and backend, a compatible Boolean mask, finite active
-positions and charges, at least one active particle, and a finite representable
-`gamma >= 1`. Explicit bounds must contain all active particles. The resulting
-grid must have finite positive spacings with finite reciprocals. Solver-owned
-plans and scratch are initialized as needed and reused; do not share the solver
-across concurrent solves.
-"""
-function unsafe_solve!(sc::FFTIGF{T}, x, y, z, charge, gamma; mask=nothing, bounds=nothing) where T
+function solve!(sc::FFTIGF{T}, x, y, z, charge, gamma; mask=nothing, bounds=nothing) where T
     lo, hi = if bounds === nothing
         p = _particle_bounds(x, y, z, mask)
         _padded_grid_bounds(sc, p.lo, p.hi)
@@ -174,14 +127,10 @@ function unsafe_solve!(sc::FFTIGF{T}, x, y, z, charge, gamma; mask=nothing, boun
         lower, upper = bounds
         Tuple(T.(lower)), Tuple(T.(upper))
     end
-    delta = (hi .- lo) ./ (sc.grid_size .- 1)
-    return _unsafe_solve!(sc, x, y, z, charge, T(gamma), mask, (lo, hi, delta))
-end
-
-function _unsafe_solve!(sc, x, y, z, charge, gamma, mask, geometry)
-    sc.min_bounds, sc.max_bounds, sc.delta = geometry
+    sc.min_bounds, sc.max_bounds = lo, hi
+    sc.delta = (hi .- lo) ./ (sc.grid_size .- 1)
     _deposit!(sc, x, y, z, charge, mask)
-    _solve_mesh!(sc; gamma)
+    _solve_mesh!(sc; gamma=T(gamma))
     return nothing
 end
 
@@ -191,12 +140,9 @@ end
 Deposit on geometry established by the last particle-based `solve!`.
 Active positions must be finite and inside its closed bounds; active charges must be finite.
 `clear=false` accumulates charge.
-Empty/all-inactive input is an error with `clear=true` and adds nothing with
-`clear=false`. Follow with `solve!(solver, gamma)` using the desired Lorentz factor.
+Follow with `solve!(solver, gamma)` using the desired Lorentz factor.
 """
 function deposit!(sc::FFTIGF, x, y, z, charge; mask=nothing, clear::Bool=true)
-    _check_arrays(sc.rho, (x, y, z, charge), mask)
-    clear && _check_particle_presence(x, mask)
     _deposit!(sc, x, y, z, charge, mask; clear)
     return sc
 end
@@ -208,24 +154,12 @@ Convolve the existing deposited charge without refitting geometry or redepositin
 Returns `nothing`. Supply positional `gamma` on every call; pass `1` for
 stationary calculations.
 """
-function solve!(sc::FFTIGF, gamma)
-    _solve_mesh!(sc; gamma=_gamma(eltype(sc.rho), gamma))
+function solve!(sc::FFTIGF{T}, gamma) where T
+    _solve_mesh!(sc; gamma=T(gamma))
     return nothing
 end
 
 function field!(Ex, Ey, Ez, sc::FFTIGF, x, y, z; mask=nothing)
-    _check_arrays(sc.rho, (x, y, z, Ex, Ey, Ez), mask)
-    return unsafe_field!(Ex, Ey, Ez, sc, x, y, z; mask)
-end
-
-"""
-    unsafe_field!(Ex, Ey, Ez, solver::FFTIGF, x, y, z; mask=nothing)
-
-Like `field!`, without input validation. Inputs and outputs must match in axes,
-precision and backend. Active points must be finite and inside the current
-closed solver bounds; inactive rows are zeroed without reading coordinates.
-"""
-function unsafe_field!(Ex, Ey, Ez, sc::FFTIGF, x, y, z; mask=nothing)
     isempty(x) && return (Ex, Ey, Ez)
     interpolate_kernel!(get_backend(sc.rho))(Ex, Ey, Ez, sc.efield, x, y, z,
         sc.min_bounds, inv.(sc.delta), mask, nothing, nothing, nothing, nothing, nothing;
@@ -244,21 +178,7 @@ enabled, uses the opposite velocity: `E = E_real + E_image` and
 longitudinal velocity for the entire bunch. Inactive rows receive zero in all
 six outputs without reading their coordinates.
 """
-function field!(Ex, Ey, Ez, Bx, By, Bz, sc::FFTIGF, x, y, z, beta; mask=nothing)
-    _check_arrays(sc.rho, (x, y, z, Ex, Ey, Ez, Bx, By, Bz), mask)
-    beta isa Real && isfinite(beta) && abs(beta) <= 1 ||
-        throw(ArgumentError("beta must be finite and in [-1, 1]"))
-    return unsafe_field!(Ex, Ey, Ez, Bx, By, Bz, sc, x, y, z, beta; mask)
-end
-
-"""
-    unsafe_field!(Ex, Ey, Ez, Bx, By, Bz, solver::FFTIGF, x, y, z, beta; mask=nothing)
-
-Unchecked electromagnetic gather. In addition to the electric gather's array
-requirements, the caller supplies a finite signed `beta` in `[-1, 1]`.
-"""
-function unsafe_field!(Ex, Ey, Ez, Bx, By, Bz, sc::FFTIGF{T}, x, y, z, beta;
-                       mask=nothing) where T
+function field!(Ex, Ey, Ez, Bx, By, Bz, sc::FFTIGF{T}, x, y, z, beta; mask=nothing) where T
     isempty(x) && return (Ex, Ey, Ez, Bx, By, Bz)
     scale = T(beta) / T(C_LIGHT)
     interpolate_kernel!(get_backend(sc.rho))(Ex, Ey, Ez, sc.efield, x, y, z,

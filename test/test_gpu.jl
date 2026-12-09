@@ -30,7 +30,6 @@ function run_gpu_tests()
             empty = CUDA.zeros(T,0)
             deposit!(gpu,empty,empty,empty,empty;clear=false)
             @test Array(gpu.rho) == expected
-            @test_throws ArgumentError deposit!(gpu,particles...;mask)
         end
     end
     @testset "CUDA contended signed deposition" begin
@@ -120,10 +119,6 @@ function run_gpu_tests()
             fill!(mask,false)
             field!(out...,gpu,particles[1:3]...;mask)
             @test all(a->all(iszero,Array(a)),out)
-            fill!(mask,true)
-            @test_throws ArgumentError solve!(gpu,particles...,1;mask=host_mask)
-            @test_throws DimensionMismatch solve!(gpu,particles...,1;mask=CUDA.ones(Bool,1))
-            @test_throws ArgumentError field!(expected...,gpu,particles[1:3]...)
         end
     end
 end

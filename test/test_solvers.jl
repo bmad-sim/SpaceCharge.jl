@@ -49,10 +49,6 @@ function test_cathode_geometry(backend)
                           min_bounds=cathode.min_bounds,max_bounds=cathode.max_bounds)
                 test_field_against_reference(snapshot;at_cathode=true)
             end
-            # Ordinary geometry validation still applies in cathode mode.
-            for bounds in (((0,0,0),(1,1,0)),((0,0,0),(1,1,Inf)))
-                @test_throws ArgumentError solve!(cathode,x,y,z,q,1;bounds)
-            end
         end
     end
 end
@@ -132,7 +128,7 @@ function run_solver_tests()
             @test all(sc.min_bounds .> T(.09))
         end
     end
-    @testset "Adaptive masks, empty particle batches and degeneracy" begin
+    @testset "Adaptive masks and degeneracy" begin
         for T in (Float32,Float64)
             sc=FFTIGF(; grid_size=(8,8,8), T,fft_flags=FFTW.ESTIMATE)
             x=T[-0.001,0.001,NaN]; q=T[1e-12,-1e-12,NaN]; mask=Bool[1,1,0]
@@ -140,14 +136,6 @@ function run_solver_tests()
             ref=FFTIGF(; grid_size=(8,8,8), T,fft_flags=FFTW.ESTIMATE)
             solve!(ref,x[1:2],x[1:2],x[1:2],q[1:2],1)
             @test sc.efield == ref.efield
-            for bad in (T(NaN),T(Inf),T(-Inf))
-                @test_throws ArgumentError solve!(sc,T[bad],T[0],T[0],T[1],1)
-                @test_throws ArgumentError solve!(sc,T[0,bad],T[0,0],T[0,0],T[1,1],1)
-            end
-            for particle_batch in ((T[],T[],nothing),(T[NaN],T[NaN],Bool[0]))
-                a,b,m=particle_batch
-                @test_throws ArgumentError solve!(sc,a,a,a,b,1;mask=m)
-            end
             # Active zero-charge particles still establish valid geometry.
             a=T[0]; solve!(sc,a,a,a,a,1)
             o=ntuple(_->fill(T(NaN),1),3)

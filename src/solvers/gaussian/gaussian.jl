@@ -69,18 +69,9 @@ end
 Base.show(io::IO, sc::GaussianSC{T}) where {T} =
     print(io, "GaussianSC{", T, "}()")
 
-function _gsc_check(arrays::Tuple, mask)
-    a1 = first(arrays)
-    for a in arrays
-        a isa AbstractVector || throw(ArgumentError("expected a vector"))
-        axes(a) == axes(a1) || throw(DimensionMismatch("array axes must match"))
-    end
-    if mask !== nothing
-        mask isa AbstractVector{Bool} || throw(ArgumentError("mask must be a Boolean vector"))
-        axes(mask) == axes(a1) || throw(DimensionMismatch("mask axes must match"))
-    end
-    return nothing
-end
+# Branch before loading an inactive element, including on device.
+@inline _masked_value(keep, i, a) = keep ? (@inbounds a[i]) : zero(eltype(a))
+_masked_values(a, mask) = _masked_value.(mask, eachindex(a), Ref(a))
 
 """
     solve!(sc::GaussianSC, x, y, z, charge, gamma; mask=nothing)
@@ -88,27 +79,24 @@ end
 Fit the active particles (charge-weighted centroid, transverse principal axes
 and rms sizes, rms bunch length) and store the result in `sc.params`.
 Inactive particles (`mask[i] == false`) are skipped; their coordinates and
-charges may be non-finite. Throws if the active charge is zero, or if the beam
-has no transverse or no longitudinal extent. A transversely flat beam has its
+charges may be non-finite. The model requires nonzero active charge and
+nonzero transverse and longitudinal extent. A transversely flat beam has its
 minor size floored at `GSC_FLAT_FLOOR*sig_u`. Returns `nothing`.
 """
 function solve!(sc::GaussianSC{T}, x, y, z, charge, gamma; mask=nothing) where {T}
-    _gsc_check((x, y, z, charge), mask)
-    g = _gamma(T, gamma)
-    isempty(x) && throw(ArgumentError("at least one active particle is required"))
+    g = T(gamma)
 
     # Inactive entries become exact zeros so non-finite values never reach the sums
     if mask === nothing
         q, xa, ya, za = charge, x, y, z
     else
-        q  = ifelse.(mask, charge, zero(eltype(charge)))
-        xa = ifelse.(mask, x, zero(eltype(x)))
-        ya = ifelse.(mask, y, zero(eltype(y)))
-        za = ifelse.(mask, z, zero(eltype(z)))
+        q  = _masked_values(charge, mask)
+        xa = _masked_values(x, mask)
+        ya = _masked_values(y, mask)
+        za = _masked_values(z, mask)
     end
 
     Q = T(sum(q))
-    (isfinite(Q) && Q != 0) || throw(ArgumentError("total active charge must be finite and nonzero"))
 
     # Charge-weighted centroid
     x0 = T(sum(q .* xa)) / Q
@@ -134,8 +122,6 @@ function solve!(sc::GaussianSC{T}, x, y, z, charge, gamma; mask=nothing) where {
     sig_v = sqrt(abs(half_tr - half_diff))
     sig_z = sqrt(abs(szz))
 
-    (isfinite(sig_u) && sig_u > 0) || throw(ArgumentError("beam has no transverse extent"))
-    (isfinite(sig_z) && sig_z > 0) || throw(ArgumentError("beam has no longitudinal extent"))
     sig_v = max(sig_v, T(GSC_FLAT_FLOOR) * sig_u)
 
     sc.params = GaussianSCParams{T}(Q, x0, y0, z0, T(cos_t), T(sin_t), sig_u, sig_v, sig_z, g)

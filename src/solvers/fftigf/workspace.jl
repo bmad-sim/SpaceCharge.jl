@@ -14,8 +14,6 @@ GPU plans use the backend default. Replacing mesh arrays rebuilds the workspace.
 """
 function _get_workspace(mesh::FFTIGF{T}; fft_flags=FFTW.MEASURE) where T
     n = mesh.grid_size
-    size(mesh.rho) == n || throw(DimensionMismatch("rho does not match grid_size"))
-    size(mesh.efield) == (n..., 3) || throw(DimensionMismatch("efield does not match grid_size"))
     use_pruned = get_backend(mesh.rho) isa CPU
     fft_threads = use_pruned ? FFTW.get_num_threads() : 0
     potential_fd = mesh.options.field_method == :potential_fd

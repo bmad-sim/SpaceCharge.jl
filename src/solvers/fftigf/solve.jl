@@ -1,4 +1,3 @@
-# Internal FFT stage; public solve! entry points have already validated gamma.
 function _solve_mesh!(mesh::FFTIGF; gamma=mesh.gamma,
                       fft_flags=mesh.options.fft_flags,
                       cache_green::Bool=mesh.options.cache_green)

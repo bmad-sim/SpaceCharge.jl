@@ -336,31 +336,23 @@ end
 Build the root grid and octree moments from the active particles (lab-frame
 positions [m], signed charges [C]). Inactive particles (`mask[i] == false`) are
 skipped and may be non-finite. The tree is built on the host and copied to the
-solver's backend. Throws if there is no active particle or an active
-coordinate or charge is not finite. Returns `nothing`.
+solver's backend. Returns `nothing`.
 """
 function solve!(sc::BarnesHutSC{T,ORDER}, x, y, z, charge, gamma; mask=nothing) where {T,ORDER}
-    _gsc_check((x, y, z, charge), mask)
-    g = _gamma(T, gamma)
+    g = T(gamma)
 
-    # Host copies; rest-frame z
-    xs = Array{T}(Array(x))
-    ys = Array{T}(Array(y))
-    zs = Array{T}(Array(z))
-    qs = Array{T}(Array(charge))
-    act = mask === nothing ? trues(length(xs)) : Array{Bool}(Array(mask))
-    any(act) || throw(ArgumentError("at least one active particle is required"))
-    @inbounds for j in eachindex(xs)
-        act[j] || continue
-        (isfinite(xs[j]) && isfinite(ys[j]) && isfinite(zs[j]) && isfinite(qs[j])) ||
-            throw(ArgumentError("active particle coordinates and charges must be finite"))
-        zs[j] *= g
+    # Build on the host from active particles in the rest frame.
+    keep = mask === nothing ? eachindex(x) : findall(mask)
+    xs, ys, zs, qs = x[keep], y[keep], z[keep], charge[keep]
+    if !(sc.backend isa CPU)
+        xs, ys, zs, qs = map(Array, (xs, ys, zs, qs))
     end
+    zs .*= g
 
     # Cubic root grid covering the active particles
-    xmin, xmax = extrema(view(xs, act))
-    ymin, ymax = extrema(view(ys, act))
-    zmin, zmax = extrema(view(zs, act))
+    xmin, xmax = extrema(xs)
+    ymin, ymax = extrema(ys)
+    zmin, zmax = extrema(zs)
     ext  = (xmax - xmin, ymax - ymin, zmax - zmin) .* (1 + T(1e-6))
     emax = max(maximum(ext), eps(T))
     h0   = max(minimum(e -> e > 0 ? e : emax, ext), emax / sc.max_roots)
@@ -384,7 +376,7 @@ function solve!(sc::BarnesHutSC{T,ORDER}, x, y, z, charge, gamma; mask=nothing) 
     # Accumulate moments directly at every level (O(N*D), no M2M needed)
     half = T(1 / 2)
     @inbounds for j in eachindex(xs)
-        (act[j] && qs[j] != 0) || continue
+        iszero(qs[j]) && continue
         qj  = qs[j]
         ixD = clamp(_bh_floor_int((xs[j] - x0) / hD), 0, NXD - 1)
         iyD = clamp(_bh_floor_int((ys[j] - y0) / hD), 0, NYD - 1)

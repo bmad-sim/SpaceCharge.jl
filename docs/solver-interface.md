@@ -65,8 +65,7 @@ with its evaluation.
 ## Implementing the methods
 
 The following method sketch assumes a concrete `MySolver` and private
-`_prepare!` and `_evaluate!` routines that handle its numerical work, input checks,
-and masks. No common base type or internal storage layout is required.
+`_prepare!` and `_evaluate!` routines that handle its numerical work and masks. No common base type or internal storage layout is required.
 
 ```julia
 import SpaceCharge: solve!, field!
@@ -95,14 +94,15 @@ They do not become requirements for other implementations.
 - Check masks with unreadable or nonfinite inactive entries, zero-charge
   particles, empty evaluation arrays, and documented particle-batch policies.
 - Check supported precision, views, and devices, including actual GPU
-  execution when GPU support is claimed. Check structural input errors.
+  execution when GPU support is claimed. Check constructor errors.
 - Measure preparation and evaluation separately after compilation and setup.
   Check storage reuse and unintended copying or allocation; synchronize GPU
   timings at measurement boundaries.
 
-## Optional unchecked methods
+## Electromagnetic evaluation
 
-Only `solve!` and `field!` are required by the shared interface. Solvers may
-optionally provide `unsafe_solve!` and `unsafe_field!` variants that skip input
-checks. Use the checked methods by default. Callers using unchecked methods
-must meet the specific solver's documented input requirements on every call.
+Solvers used for time tracking also implement
+`field!(Ex, Ey, Ez, Bx, By, Bz, solver, xt, yt, zt, beta; mask=nothing)`.
+The solver supplies B in tesla for the signed longitudinal velocity beta times c.
+Return all six output vectors. Callers establish array compatibility and physical
+preconditions before entering the computation loop.

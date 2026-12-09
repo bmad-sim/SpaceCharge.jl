@@ -41,13 +41,12 @@ The prepared field can also be evaluated point by point, e.g. inside a tracking
 kernel, with `SpaceCharge.direct_sc_field(sc.params, sc.xs, sc.ys, sc.zs, sc.qs, x, y, z)`;
 `x, y, z` may be scalars or, with SIMD.jl loaded, `SIMD.Vec` lanes.
 """
-mutable struct DirectSC{T<:AbstractFloat,A<:AbstractVector{T},B}
+mutable struct DirectSC{T<:AbstractFloat,A<:AbstractVector{T}}
     params::DirectSCParams{T}
     xs::A          # source x [m]
     ys::A          # source y [m]
     zs::A          # source rest-frame z = gamma*z [m]
     qs::A          # source charge [C]
-    backend::B
     softening::T
 end
 
@@ -56,9 +55,8 @@ function DirectSC(; T::Type{<:AbstractFloat}=Float64, backend=CPU(), softening::
     softening >= 0 || throw(ArgumentError("softening must be non-negative"))
     backend isa Union{CPU,GPU} || throw(ArgumentError("unsupported backend"))
     e = KernelAbstractions.zeros(backend, T, 0)
-    return DirectSC{T,typeof(e),typeof(backend)}(DirectSCParams{T}(one(T), T(softening)^2, 0),
-                                                 e, similar(e), similar(e), similar(e),
-                                                 backend, T(softening))
+    params = DirectSCParams{T}(one(T), T(softening)^2, 0)
+    return DirectSC(params, e, similar(e), similar(e), similar(e), T(softening))
 end
 
 Base.show(io::IO, sc::DirectSC{T}) where {T} =
@@ -69,34 +67,15 @@ Base.show(io::IO, sc::DirectSC{T}) where {T} =
 
 Store the active particles (lab-frame positions [m], signed charges [C]) as
 sources, with z converted to the rest frame. Inactive particles
-(`mask[i] == false`) are dropped and may be non-finite. Throws if there is no
-active particle or an active coordinate or charge is not finite.
-Returns `nothing`.
+(`mask[i] == false`) are dropped and may be non-finite. Returns `nothing`.
 """
 function solve!(sc::DirectSC{T}, x, y, z, charge, gamma; mask=nothing) where {T}
-    _gsc_check((x, y, z, charge), mask)
-    g = _gamma(T, gamma)
+    g = T(gamma)
 
-    # Keep only active sources (host side; inactive values are never read)
-    xh, yh, zh, qh = Array(x), Array(y), Array(z), Array(charge)
-    keep = mask === nothing ? (1:length(xh)) : findall(Array(mask))
-    isempty(keep) && throw(ArgumentError("at least one active particle is required"))
-    xs, ys, zs, qs = T.(xh[keep]), T.(yh[keep]), g .* T.(zh[keep]), T.(qh[keep])
-    all(isfinite, xs) && all(isfinite, ys) && all(isfinite, zs) && all(isfinite, qs) ||
-        throw(ArgumentError("active particle coordinates and charges must be finite"))
-
-    n = length(xs)
-    if sc.backend isa CPU
-        sc.xs, sc.ys, sc.zs, sc.qs = xs, ys, zs, qs
-    else
-        if length(sc.xs) != n
-            sc.xs = KernelAbstractions.allocate(sc.backend, T, n)
-            sc.ys = KernelAbstractions.allocate(sc.backend, T, n)
-            sc.zs = KernelAbstractions.allocate(sc.backend, T, n)
-            sc.qs = KernelAbstractions.allocate(sc.backend, T, n)
-        end
-        copyto!(sc.xs, xs); copyto!(sc.ys, ys); copyto!(sc.zs, zs); copyto!(sc.qs, qs)
-    end
+    keep = mask === nothing ? eachindex(x) : findall(mask)
+    sc.xs, sc.ys, sc.zs, sc.qs = x[keep], y[keep], z[keep], charge[keep]
+    sc.zs .*= g
+    n = length(keep)
     sc.params = DirectSCParams{T}(g, sc.softening^2, n)
     return nothing
 end

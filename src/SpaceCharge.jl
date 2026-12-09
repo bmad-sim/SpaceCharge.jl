@@ -22,6 +22,5 @@ include("solvers/barnes_hut/barnes_hut.jl")
 include("solvers/direct/direct.jl")
 
 export FFTIGF, GaussianSC, BarnesHutSC, DirectSC, solve!, field!, deposit!
-export unsafe_solve!, unsafe_field!
 
 end # module SpaceCharge

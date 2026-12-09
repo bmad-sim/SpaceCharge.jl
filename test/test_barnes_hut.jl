@@ -131,10 +131,6 @@ function run_barnes_hut_tests()
         @testset "errors" begin
             @test_throws ArgumentError BarnesHutSC(; order = 4)
             @test_throws ArgumentError BarnesHutSC(; depth = 0)
-            sc3 = BarnesHutSC()
-            @test_throws ArgumentError solve!(sc3, xs, ys, zs, q, 0.5)
-            @test_throws ArgumentError solve!(sc3, xs, ys, zs, q, 1; mask = falses(n))
-            @test_throws DimensionMismatch solve!(sc3, xs, ys, zs[1:end-1], q, 1)
         end
     end
 end

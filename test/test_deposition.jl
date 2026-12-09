@@ -22,8 +22,6 @@ function run_deposition_tests()
             @test sc.rho == expected
             # Empty additions have the same expected deposited density.
             for (a,m) in ((T[],nothing),(T[NaN],Bool[0]))
-                @test_throws ArgumentError solve!(sc,a,a,a,a,1;mask=m,bounds)
-                @test_throws ArgumentError deposit!(sc,a,a,a,a;mask=m)
                 @test deposit!(sc,a,a,a,a;mask=m,clear=false) === sc
                 @test sc.rho == expected
             end
