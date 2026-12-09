@@ -17,7 +17,7 @@ function _active_sources(x, y, z, q, mask)
     end
     # Building the index list on the host avoids a device scan and a
     # synchronization for its length on small direct-summation problems.
-    keep = if get_backend(mask) isa CPU
+    keep = if get_backend(x) isa CPU
         findall(mask)
     else
         indices = findall(Array(mask))
