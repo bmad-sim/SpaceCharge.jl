@@ -72,10 +72,9 @@ sources, with z converted to the rest frame. Inactive particles
 function solve!(sc::DirectSC{T}, x, y, z, charge, gamma; mask=nothing) where {T}
     g = T(gamma)
 
-    keep = mask === nothing ? eachindex(x) : findall(mask)
-    sc.xs, sc.ys, sc.zs, sc.qs = x[keep], y[keep], z[keep], charge[keep]
+    sc.xs, sc.ys, sc.zs, sc.qs = _active_sources(x, y, z, charge, mask)
     sc.zs .*= g
-    n = length(keep)
+    n = length(sc.xs)
     sc.params = DirectSCParams{T}(g, sc.softening^2, n)
     return nothing
 end

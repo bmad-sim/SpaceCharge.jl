@@ -5,6 +5,28 @@
 # solve!
 # ---------------------------------------------------------------------------
 
+_tree_sources(::CPU, x, y, z, q, mask) = _active_sources(x, y, z, q, mask)
+
+# The tree is built on the host. Stage all four columns in one transfer
+# without reading the coordinates or charge of inactive particles.
+@kernel function _pack_tree_sources!(data, x, y, z, q, mask)
+    i = @index(Global, Linear)
+    @inbounds if _is_included(mask, i)
+        data[i, 1] = x[i]
+        data[i, 2] = y[i]
+        data[i, 3] = z[i]
+        data[i, 4] = q[i]
+    end
+end
+
+function _tree_sources(backend::GPU, x, y, z, q, mask)
+    data = similar(x, length(x), 4)
+    _pack_tree_sources!(backend)(data, x, y, z, q, mask; ndrange=length(x))
+    keep = mask === nothing ? eachindex(x) : findall(Array(mask))
+    host = Array(data)
+    return ntuple(j -> host[keep, j], 4)
+end
+
 """
     solve!(sc::BarnesHutSC, x, y, z, charge, gamma; mask=nothing)
 
@@ -17,11 +39,7 @@ function solve!(sc::BarnesHutSC{T,ORDER}, x, y, z, charge, gamma; mask=nothing) 
     g = T(gamma)
 
     # Build on the host from active particles in the rest frame.
-    keep = mask === nothing ? eachindex(x) : findall(mask)
-    xs, ys, zs, qs = x[keep], y[keep], z[keep], charge[keep]
-    if !(sc.backend isa CPU)
-        xs, ys, zs, qs = map(Array, (xs, ys, zs, qs))
-    end
+    xs, ys, zs, qs = _tree_sources(sc.backend, x, y, z, charge, mask)
     zs .*= g
 
     # Cubic root grid covering the active particles

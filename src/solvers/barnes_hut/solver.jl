@@ -1,4 +1,4 @@
-# Branch-free 3D Barnes-Hut space-charge solver (rest frame, fixed-depth octree).
+# 3D Barnes-Hut space-charge solver (rest frame, fixed-depth octree).
 #
 # Physics
 # -------
@@ -26,11 +26,10 @@
 # Cell numbering at level l: off(l) + (iz*NY + iy)*NX + ix + 1 with
 # NX = nrx 2^l etc. and off(l) = nroot*(8^l - 1)/7.
 #
-# Traversal (branch free)
-# -----------------------
-# Every evaluation point visits the same fixed cell lists; each list has a
-# fixed trip count and every per-point choice is a masked select, so SIMD lanes
-# and GPU threads never diverge:
+# Traversal
+# ---------
+# SIMD lanes and GPU threads traverse fixed lists with masked selects.
+# Scalar CPU evaluation can skip excluded cells before computing moments.
 #   level 0   : every root cell outside the 3x3x3 roots around the point's root
 #   level 1..D: the FMM interaction list: children of the parent's 3x3x3
 #               neighbours that are not in the point's own 3x3x3 neighbourhood
@@ -72,7 +71,7 @@ end
 """
     BarnesHutSC(; T=Float64, backend=CPU(), depth=3, order=2, max_roots=64, softening_fraction=0.5)
 
-Branch-free 3D Barnes-Hut space-charge solver.
+3D Barnes-Hut space-charge solver.
 
 - `depth`     : octree depth under each root cell (8^depth leaves per root)
 - `order`     : multipole order of the far field, 0..3
@@ -130,7 +129,7 @@ include("multipole.jl")
     barnes_hut_sc_field(p::BarnesHutSCParams, tree, x, y, z) -> (Ex, Ey, Ez)
 
 Lab-frame electric field [V/m] at one lab-frame point from a tree prepared by
-`solve!(::BarnesHutSC, ...)`. Branch free; `x, y, z` may be scalars (CPU or
+`solve!(::BarnesHutSC, ...)`. `x, y, z` may be scalars (CPU or
 inside a GPU kernel) or `SIMD.Vec` lanes (requires SIMD.jl to be loaded).
 """
 @inline function barnes_hut_sc_field(p::BarnesHutSCParams{T,ORDER}, tree, x, y, z) where {T,ORDER}
@@ -195,6 +194,8 @@ inside a GPU kernel) or `SIMD.Vec` lanes (requires SIMD.jl to be loaded).
             inb = (cx >= 0) & (cx < NX) & (cy >= 0) & (cy < NY) & (cz >= 0) & (cz < NZ)
             far = (abs(cx - ix) > 1) | (abs(cy - iy) > 1) | (abs(cz - iz) > 1)
             use = inb & far
+            # SIMD masks are vectors. Only skip work for a scalar CPU point.
+            tree isa Array && use === false && continue
 
             cxc  = _bh_clampi(cx, NX - 1)
             cyc  = _bh_clampi(cy, NY - 1)
