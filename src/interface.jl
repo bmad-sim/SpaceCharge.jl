@@ -19,13 +19,16 @@ function solve! end
     field!(Ex, Ey, Ez, solver, x, y, z; mask=nothing)
     field!(Ex, Ey, Ez, Bx, By, Bz, solver, x, y, z, beta; mask=nothing)
 
-Call solve! first. The six-output form also writes B in tesla and returns
-all six vectors. Supply the signed longitudinal beta = v_z/c in the solver
-frame, consistent with the Lorentz factor used to prepare the field.
+Every solver must implement both overloads. After `solve!`, use either form
+to evaluate the prepared field. Both overwrite and return the supplied output
+vectors in argument order. The first three contain the same electric field
+in V/m for either call.
 
-The electric form evaluates the prepared field, overwriting and returning
-`(Ex, Ey, Ez)` in V/m. Inactive evaluation points receive zero without reading
-their coordinates.
-Active evaluation points must be finite and inside the solver's closed bounds.
+The six-output form also writes B in tesla. Supply signed longitudinal
+`beta = v_z/c` in the solver frame, consistent with the Lorentz factor used
+to prepare the field.
+
+Both forms zero every output at inactive points without reading their
+coordinates. Active points must be finite and within the solver's domain.
 """
 function field! end

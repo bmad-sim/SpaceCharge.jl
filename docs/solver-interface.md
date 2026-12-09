@@ -1,25 +1,29 @@
 # Implementing a solver
 
-Space charge solvers calculate the electric field from charged particles
-and evaluate the field at caller-selected points. Each solver has a concrete
-type that implements `solve!` and `field!` (see
-[`src/interface.jl`](../src/interface.jl)). Constructors, physical models, and
+Every solver must implement `solve!` and both `field!` overloads defined in
+[`src/interface.jl`](../src/interface.jl). Constructors, physical models and
 supported devices are specific to each solver.
 
-## Shared methods
+## Required methods
 
 ```julia
 solve!(solver, x, y, z, charge, gamma; mask=nothing)
 field!(Ex, Ey, Ez, solver, x, y, z; mask=nothing)
+field!(Ex, Ey, Ez, Bx, By, Bz, solver, x, y, z, beta; mask=nothing)
 ```
 
-`solve!` computes the space charge field from particle positions and charge.
-`gamma` is the beam's Lorentz factor. An optional Boolean `mask` includes entries marked
-`true` and skips those marked `false`. Skipped evaluation points receive zero field.
+`solve!` prepares a solution from the particle positions, charges and Lorentz
+factor `gamma`. It returns `nothing`. Callers can use either `field!` overload
+repeatedly on different point sets without preparing the solution again.
 
-`field!` evaluates the prepared solution, overwrites the caller's three output
-vectors, and returns `(Ex, Ey, Ez)`. It can evaluate different point sets without
-repeating preparation. The caller controls when to refresh the field.
+Both overloads overwrite and return the supplied output vectors in argument
+order. They must yield the same electric field at the same points. The
+six-output form also computes the magnetic field for signed longitudinal
+`beta = v_z/c` in the solver frame, consistent with `gamma`.
+
+Each solver computes B according to its physical model. For example, IGF3D
+uses opposite velocities for the bunch and its cathode image, so total E
+alone cannot determine B.
 
 ## Arrays and physical conventions
 
@@ -30,7 +34,7 @@ repeating preparation. The caller controls when to refresh the field.
   z along the beam's longitudinal direction.
 - `charge[i]` is signed macroparticle charge in coulombs, including its weight.
   Do not renormalize surviving particles or apply another total-charge factor.
-- Outputs are physical lab-frame electric-field components in V/m.
+- Outputs are lab-frame electric fields in V/m and magnetic fields in tesla.
 - Arrays must have compatible precision and backend placement. Document the
   types and devices the solver supports.
 
@@ -79,6 +83,11 @@ function field!(Ex, Ey, Ez, solver::MySolver, x, y, z; mask=nothing)
     _evaluate!(Ex, Ey, Ez, solver, x, y, z; mask)
     return Ex, Ey, Ez
 end
+
+function field!(Ex, Ey, Ez, Bx, By, Bz, solver::MySolver, x, y, z, beta; mask=nothing)
+    _evaluate!(Ex, Ey, Ez, Bx, By, Bz, solver, x, y, z, beta; mask)
+    return Ex, Ey, Ez, Bx, By, Bz
+end
 ```
 
 Keep algorithm-specific options and extra operations on the concrete solver.
@@ -88,6 +97,8 @@ They do not become requirements for other implementations.
 
 - Check physical reference cases, units, signed-charge behavior, and gamma
   dependence within the model's assumptions.
+- Compare E from both overloads on the same prepared solution. Check B for
+  both signs of `beta` against the solver's physical model.
 - Check return values, complete output overwriting, different evaluation counts,
   repeated evaluation, and independence from particle-input mutation after
   preparation completes.
@@ -98,11 +109,3 @@ They do not become requirements for other implementations.
 - Measure preparation and evaluation separately after compilation and setup.
   Check storage reuse and unintended copying or allocation; synchronize GPU
   timings at measurement boundaries.
-
-## Electromagnetic evaluation
-
-Solvers used for time tracking also implement
-`field!(Ex, Ey, Ez, Bx, By, Bz, solver, x, y, z, beta; mask=nothing)`.
-The solver supplies B in tesla for the signed longitudinal velocity beta times c.
-Return all six output vectors. Callers establish array compatibility and physical
-preconditions before entering the computation loop.

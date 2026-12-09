@@ -39,7 +39,8 @@ field!(Ex, Ey, Ez, sc, x, y, z)
 
 ## Public API
 
-The shared interface separates preparing a field from evaluating it:
+Every solver implements `solve!` and both `field!` overloads. Prepare the field
+once, then choose the outputs you need at each evaluation.
 
 - `solve!(solver, x, y, z, charge, gamma; mask=nothing)` prepares the field
   from particle coordinates and charges. The Lorentz factor `gamma` must be finite

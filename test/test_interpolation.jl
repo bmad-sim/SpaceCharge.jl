@@ -109,7 +109,7 @@ function run_free_space_field_tests(backend=CPU())
             field!(E..., sc, z, z, z)
             @test all(v -> all(iszero, Array(v)), E)
         end
-        for S in (GaussianSC, BarnesHutSC, DirectSC), T in (Float32, Float64)
+        for S in (IGF3D, GaussianSC, BarnesHutSC, DirectSC), T in (Float32, Float64)
             sc = S(; T, backend)
             # Include a full SIMD packet, a scalar tail and an inactive row.
             x = test_array(backend, T.(collect(-4:4)) .* T(1e-3))
@@ -122,7 +122,7 @@ function run_free_space_field_tests(backend=CPU())
             @test solve!(sc, x, y, z, q, gamma; mask) === nothing
             E = ntuple(_ -> similar(x), 3)
             EB = ntuple(_ -> similar(x), 6)
-            field!(E..., sc, x, y, z; mask)
+            @test field!(E..., sc, x, y, z; mask) === E
             for beta in (sqrt(T(0.75)), -sqrt(T(0.75)))
                 @test field!(EB..., sc, x, y, z, beta; mask) === EB
                 result = map(Array, EB)
