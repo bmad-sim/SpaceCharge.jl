@@ -102,9 +102,9 @@ SIMD.jl to be loaded).
         # Coincident source (self term): weight 0 by select; the unselected
         # 1/0 = Inf never reaches the sum.
         w  = _select(r2 > 0, qs[j] / (s2 * sqrt(s2)), zero(s2))
-        Ex += w * Rx
-        Ey += w * Ry
-        Ez += w * Rz
+        Ex = muladd(w, Rx, Ex)
+        Ey = muladd(w, Ry, Ey)
+        Ez = muladd(w, Rz, Ez)
     end
     # Rest frame -> lab frame, times k = 1/(4 pi eps0)
     k = _coulomb_constant(T)
