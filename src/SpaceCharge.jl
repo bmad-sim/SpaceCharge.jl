@@ -17,9 +17,9 @@ include("solvers/fftigf/green_functions.jl")
 include("solvers/fftigf/potential.jl")
 include("solvers/fftigf/transforms.jl")
 include("solvers/fftigf/solve.jl")
-include("solvers/gaussian/solver.jl")
-include("solvers/barnes_hut/solver.jl")
-include("solvers/direct/solver.jl")
+include("solvers/gaussian/gaussian.jl")
+include("solvers/barnes_hut/barnes_hut.jl")
+include("solvers/direct/direct.jl")
 
 export FFTIGF, GaussianSC, BarnesHutSC, DirectSC, solve!, field!, deposit!
 
