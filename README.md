@@ -28,7 +28,7 @@ y = [-0.0005, 0.0005]
 z = [-0.002, 0.002]
 charge = [0.5e-9, 0.5e-9]
 
-sc = FFTIGF((32, 32, 32))
+sc = FFTIGF(; grid_size=(32, 32, 32))
 solve!(sc, x, y, z, charge, 1)
 
 Ex, Ey, Ez = similar(x), similar(y), similar(z)

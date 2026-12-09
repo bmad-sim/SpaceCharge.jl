@@ -1,12 +1,12 @@
 # Direct O(N^2) space-charge solver.
 #
 # Exact pairwise Coulomb sum in the bunch rest frame, returned in the lab frame:
-#     E'(r') = k sum_j q_j (r' - r'_j)/(|r' - r'_j|^2 + soft^2)^(3/2),   k = 1/(4 pi eps0)
+#     E'(r') = k sum_j q_j (r' - r'_j)/(|r' - r'_j|^2 + softening^2)^(3/2),   k = 1/(4 pi eps0)
 #     r' = (x, y, gamma*z),   E_perp = gamma E'_perp,   E_z = E'_z
 # A source at exactly the evaluation point (the particle itself when the field
 # is evaluated at the particles) is excluded with a select, not a branch, so
 # the sum stays branch free and vectorizes over evaluation points: SIMD lanes
-# or GPU threads each loop over all sources. `soft` (rest-frame metres,
+# or GPU threads each loop over all sources. `softening` (rest-frame metres,
 # default 0) adds Plummer softening.
 #
 # Cost: O(N_sources) per evaluation point; use it as a reference or for small
@@ -25,10 +25,10 @@ struct DirectSCParams{T<:AbstractFloat}
 end
 
 """
-    DirectSC(; T=Float64, backend=CPU(), soft=0)
+    DirectSC(; T=Float64, backend=CPU(), softening=0)
 
 Direct O(N^2) space-charge solver (exact pairwise sum, optional Plummer
-softening `soft` in rest-frame metres).
+softening `softening` in rest-frame metres).
 
 `solve!(sc, x, y, z, charge, gamma; mask=nothing)` stores the active sources
 (rest-frame positions and charges) on `backend`, and
@@ -48,22 +48,22 @@ mutable struct DirectSC{T<:AbstractFloat,A<:AbstractVector{T},B}
     zs::A          # source rest-frame z = gamma*z [m]
     qs::A          # source charge [C]
     backend::B
-    soft::T
+    softening::T
     solved::Bool
 end
 
-function DirectSC(; T::Type{<:AbstractFloat}=Float64, backend=CPU(), soft::Real=0)
+function DirectSC(; T::Type{<:AbstractFloat}=Float64, backend=CPU(), softening::Real=0)
     T in (Float32, Float64) || throw(ArgumentError("DirectSC supports Float32 and Float64"))
-    soft >= 0 || throw(ArgumentError("soft must be non-negative"))
+    softening >= 0 || throw(ArgumentError("softening must be non-negative"))
     backend isa Union{CPU,GPU} || throw(ArgumentError("unsupported backend"))
     e = KernelAbstractions.zeros(backend, T, 0)
-    return DirectSC{T,typeof(e),typeof(backend)}(DirectSCParams{T}(one(T), T(soft)^2, 0),
+    return DirectSC{T,typeof(e),typeof(backend)}(DirectSCParams{T}(one(T), T(softening)^2, 0),
                                                  e, similar(e), similar(e), similar(e),
-                                                 backend, T(soft), false)
+                                                 backend, T(softening), false)
 end
 
 Base.show(io::IO, sc::DirectSC{T}) where {T} =
-    print(io, "DirectSC{", T, "}(", sc.params.n, " sources, soft=", sc.soft, ", ",
+    print(io, "DirectSC{", T, "}(", sc.params.n, " sources, softening=", sc.softening, ", ",
           sc.solved ? "solved" : "unsolved", ")")
 
 """
@@ -99,7 +99,7 @@ function solve!(sc::DirectSC{T}, x, y, z, charge, gamma; mask=nothing) where {T}
         end
         copyto!(sc.xs, xs); copyto!(sc.ys, ys); copyto!(sc.zs, zs); copyto!(sc.qs, qs)
     end
-    sc.params = DirectSCParams{T}(g, sc.soft^2, n)
+    sc.params = DirectSCParams{T}(g, sc.softening^2, n)
     sc.solved = true
     return nothing
 end

@@ -13,7 +13,7 @@ function run_threaded_deposition_tests()
     end
     @testset "Batched deposition from a task" begin
         for T in (Float32,Float64)
-            sc = FFTIGF((5,5,5); T, fft_flags=FFTW.ESTIMATE)
+            sc = FFTIGF(; grid_size=(5,5,5), T, fft_flags=FFTW.ESTIMATE)
             endpoints = T[0,1]
             solve!(sc,endpoints,endpoints,endpoints,zeros(T,2),1;bounds=((0,0,0),(1,1,1)))
             # Every particle is halfway between the same eight grid nodes.

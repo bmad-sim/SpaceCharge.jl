@@ -92,7 +92,7 @@ function run_potential_reference_tests(backend=CPU())
             # cell-corner-aligned image domains.
             h = T(1/64)
             bounds = ((-h,-2h,T(zlo)*h),(h,h,T(zlo+4)*h))
-            sc = FFTIGF((3,4,5); T, backend, at_cathode=true,
+            sc = FFTIGF(; grid_size=(3,4,5), T, backend, at_cathode=true,
                         field_method=:potential_fd, fft_flags=FFTW.ESTIMATE)
             x,y,z,q = map(a->test_array(backend,T.(a)),
                 ([0,h/2],[0,-h],[bounds[1][3]+h,bounds[2][3]-h],[1e-12,-.7e-12]))
@@ -106,7 +106,7 @@ function run_potential_anisotropy_test()
     @testset "Anisotropic Float32 field at an axial probe" begin
         # At this aspect ratio, transverse terms disappear in rounded radii.
         # The physical field remains finite despite cancellation in log terms.
-        sc = FFTIGF((3,3,3); T=Float32, field_method=:potential_fd, fft_flags=FFTW.ESTIMATE)
+        sc = FFTIGF(; grid_size=(3,3,3), T=Float32, field_method=:potential_fd, fft_flags=FFTW.ESTIMATE)
         x = Float32[0]; q = Float32[1e-12]
         solve!(sc,x,x,x,q,1;bounds=((-1.,-1e-4,-1e-4),(1.,1e-4,1e-4)))
         out = ntuple(_->similar(x),3)

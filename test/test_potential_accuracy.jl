@@ -22,7 +22,7 @@ function test_potential_point_convergence(backend)
         x, y, z = ntuple(d -> test_array(backend, getindex.(probes, d)), 3)
         outputs = ntuple(_ -> similar(x), 3)
         for (level, n) in enumerate((17, 33, 65))
-            sc = FFTIGF((n,n,n); backend, field_method=:potential_fd,
+            sc = FFTIGF(; grid_size=(n,n,n), backend, field_method=:potential_fd,
                         fft_flags=FFTW.ESTIMATE)
             source = test_array(backend,[0.])
             q = test_array(backend,[charge])
@@ -57,9 +57,9 @@ function test_potential_gamma_identity(backend)
             x, y, z, q = map(v -> test_array(backend, T.(v)),
                 ([-.009,.011,.017],[-.013,.006,.012],[.003,.005,.009],
                  [1e-12,-.4e-12,.7e-12]))
-            lab = FFTIGF((7,6,5); T, backend, at_cathode,
+            lab = FFTIGF(; grid_size=(7,6,5), T, backend, at_cathode,
                          field_method=:potential_fd, fft_flags=FFTW.ESTIMATE)
-            rest = FFTIGF((7,6,5); T, backend, at_cathode,
+            rest = FFTIGF(; grid_size=(7,6,5), T, backend, at_cathode,
                           field_method=:potential_fd, fft_flags=FFTW.ESTIMATE)
             solve!(lab, x,y,z,q,g; bounds)
             solve!(rest, x,y,g.*z,q,1; bounds=rest_bounds)
@@ -80,8 +80,8 @@ function test_potential_cathode_plane(backend)
             bounds = ((-.020,-.030,0.),(.020,.030,.040))
             x,y,z,q = map(v -> test_array(backend,T.(v)),
                 ([-.006,.013],[.007,-.012],[.015,.028],[1e-12,-.4e-12]))
-            free = FFTIGF((7,8,9); T,backend,field_method=:potential_fd,fft_flags=FFTW.ESTIMATE)
-            cathode = FFTIGF((7,8,9); T,backend,field_method=:potential_fd,
+            free = FFTIGF(; grid_size=(7,8,9), T,backend,field_method=:potential_fd,fft_flags=FFTW.ESTIMATE)
+            cathode = FFTIGF(; grid_size=(7,8,9), T,backend,field_method=:potential_fd,
                              at_cathode=true,fft_flags=FFTW.ESTIMATE)
             solve!(free,x,y,z,q,2;bounds)
             solve!(cathode,x,y,z,q,2;bounds)
@@ -107,7 +107,7 @@ function test_potential_cathode_plane(backend)
         expected = -2coefficient * source_z / (probe_x^2 + source_z^2)^1.5
         errors = Float64[]
         for n in (9,17,33)
-            sc = FFTIGF((n,n,n);backend,field_method=:potential_fd,
+            sc = FFTIGF(; grid_size=(n,n,n), backend,field_method=:potential_fd,
                         at_cathode=true,fft_flags=FFTW.ESTIMATE)
             source = test_array(backend,[0.])
             z = test_array(backend,[source_z]); q = test_array(backend,[charge])

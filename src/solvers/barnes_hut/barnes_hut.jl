@@ -37,7 +37,7 @@
 #               (a fixed 6x6x6 block, masked; <= 189 cells)
 #   near      : the 3x3x3 leaf cells around the point (its own included), each
 #               a Plummer-softened charge at the cell's centre of charge with
-#               softening max(cell rms size, soft*h_leaf)
+#               softening max(cell rms size, softening_fraction*h_leaf)
 # The far lists use the multipole expansion to order ORDER (0 monopole ...
 # 3 octupole). Its convergence ratio is <= (sqrt(3)/2 h)/(1.5 h) ~ 0.58.
 # All lists together tile the box exactly once.
@@ -52,7 +52,7 @@ Geometry of the tree prepared by `solve!(::BarnesHutSC, ...)`: the corner
 `(x0, y0, z0)` of the rest-frame box [m] (z0 is in rest-frame units,
 i.e. already multiplied by gamma), root cell side `h0`, root grid
 `nrx x nry x nrz`, octree depth, number of cells per moment slot `ncell`, the
-Lorentz factor `gamma`, and the near-field softening `soft` (in leaf sizes).
+Lorentz factor `gamma`, and the near-field softening `softening_fraction` (in leaf sizes).
 The far-field multipole order `ORDER` is a type parameter.
 """
 struct BarnesHutSCParams{T<:AbstractFloat,ORDER}
@@ -66,18 +66,18 @@ struct BarnesHutSCParams{T<:AbstractFloat,ORDER}
     depth::Int
     ncell::Int
     gamma::T
-    soft::T
+    softening_fraction::T
 end
 
 """
-    BarnesHutSC(; T=Float64, backend=CPU(), depth=3, order=2, max_roots=64, soft=0.5)
+    BarnesHutSC(; T=Float64, backend=CPU(), depth=3, order=2, max_roots=64, softening_fraction=0.5)
 
 Branch-free 3D Barnes-Hut space-charge solver.
 
 - `depth`     : octree depth under each root cell (8^depth leaves per root)
 - `order`     : multipole order of the far field, 0..3
 - `max_roots` : maximum number of cubic root cells (sets the root size)
-- `soft`      : minimum near-field softening, in units of the leaf size
+- `softening_fraction`      : minimum near-field softening, in units of the leaf size
 
 `solve!(sc, x, y, z, charge, gamma; mask=nothing)` builds the tree (on the host,
 then copied to `backend`), and `field!(Ex, Ey, Ez, sc, xt, yt, zt; mask=nothing)`
@@ -98,15 +98,15 @@ mutable struct BarnesHutSC{T<:AbstractFloat,ORDER,A<:AbstractVector{T},B}
 end
 
 function BarnesHutSC(; T::Type{<:AbstractFloat}=Float64, backend=CPU(), depth::Integer=3,
-                     order::Integer=2, max_roots::Integer=64, soft::Real=0.5)
+                     order::Integer=2, max_roots::Integer=64, softening_fraction::Real=0.5)
     T in (Float32, Float64) || throw(ArgumentError("BarnesHutSC supports Float32 and Float64"))
     depth >= 1      || throw(ArgumentError("depth must be >= 1"))
     0 <= order <= 3 || throw(ArgumentError("order must be 0..3"))
     max_roots >= 1  || throw(ArgumentError("max_roots must be >= 1"))
-    soft > 0        || throw(ArgumentError("soft must be positive"))
+    softening_fraction > 0        || throw(ArgumentError("softening_fraction must be positive"))
     backend isa Union{CPU,GPU} || throw(ArgumentError("unsupported backend"))
     p = BarnesHutSCParams{T,Int(order)}(zero(T), zero(T), zero(T), one(T), 1, 1, 1,
-                                        Int(depth), 0, one(T), T(soft))
+                                        Int(depth), 0, one(T), T(softening_fraction))
     tree = KernelAbstractions.zeros(backend, T, 0)
     return BarnesHutSC{T,Int(order),typeof(tree),typeof(backend)}(p, tree, backend, Int(max_roots), false)
 end
@@ -289,7 +289,7 @@ inside a GPU kernel) or `SIMD.Vec` lanes (requires SIMD.jl to be loaded).
 
     # ---- Near field: 3x3x3 leaf cells as Plummer-softened charges ----
     offD   = _bh_off(nroot, D)
-    floor2 = (p.soft * hD)^2
+    floor2 = (p.softening_fraction * hD)^2
     for oz in -1:1, oy in -1:1, ox in -1:1
         cx = ixD + ox
         cy = iyD + oy
@@ -423,7 +423,7 @@ function solve!(sc::BarnesHutSC{T,ORDER}, x, y, z, charge, gamma; mask=nothing) 
         end
         copyto!(sc.tree, tree)
     end
-    sc.params = BarnesHutSCParams{T,ORDER}(x0, y0, z0, h0, nrx, nry, nrz, D, ncell, g, sc.params.soft)
+    sc.params = BarnesHutSCParams{T,ORDER}(x0, y0, z0, h0, nrx, nry, nrz, D, ncell, g, sc.params.softening_fraction)
     sc.solved = true
     return nothing
 end

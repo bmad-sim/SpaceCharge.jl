@@ -92,7 +92,7 @@ function prepare_case(opts, gpu)
         xyz = CuArray.(xyz)
         q = CuArray(q)
     end
-    mesh = FFTIGF(opts.grid; T=opts.T, backend=get_backend(q), field_method=opts.method,
+    mesh = FFTIGF(; grid_size=opts.grid, T=opts.T, backend=get_backend(q), field_method=opts.method,
                   cache_green=opts.cache == "cached")
     outputs = ntuple(_ -> similar(q), 3)
     bounds = nothing

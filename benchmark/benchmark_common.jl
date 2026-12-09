@@ -98,7 +98,7 @@ function prepare_benchmark(opts, gpu, method, cache)
         xyz = CuArray.(xyz)
         q = CuArray(q)
     end
-    mesh = FFTIGF(opts.grid; T=opts.T, backend=get_backend(q),
+    mesh = FFTIGF(; grid_size=opts.grid, T=opts.T, backend=get_backend(q),
                   field_method=Symbol(method), cache_green=cache == "cached")
     # The public particle solve establishes geometry and deposits charge once.
     solve!(mesh, xyz..., q, opts.gamma)

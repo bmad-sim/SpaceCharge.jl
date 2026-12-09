@@ -1,5 +1,5 @@
 """
-    FFTIGF(grid_size; T=Float64, backend=CPU(),
+    FFTIGF(; grid_size=(32, 32, 32), T=Float64, backend=CPU(),
            fft_flags=FFTW.MEASURE, cache_green=true,
            at_cathode=false, field_method=:direct)
 
@@ -32,10 +32,11 @@ function Base.show(io::IO, sc::FFTIGF)
           ", ", get_backend(sc.rho), ")")
 end
 
-function FFTIGF(n::NTuple{3,Int}; T=Float64, backend=CPU(),
+function FFTIGF(; grid_size::NTuple{3,Int}=(32, 32, 32), T=Float64, backend=CPU(),
                 fft_flags=FFTW.MEASURE, cache_green::Bool=true,
                 at_cathode::Bool=false, field_method::Symbol=:direct)
     T in (Float32, Float64) || throw(ArgumentError("FFTIGF supports Float32 and Float64"))
+    n = grid_size
     all(k -> k >= 2, n) || throw(ArgumentError("grid dimensions must be at least 2"))
     backend isa Union{CPU,GPU} || throw(ArgumentError("unsupported FFT backend"))
     field_method in (:direct, :potential_fd) ||

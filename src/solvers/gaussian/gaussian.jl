@@ -44,7 +44,7 @@ end
 GaussianSCParams{T}() where {T} = GaussianSCParams{T}(ntuple(_ -> zero(T), 9)..., one(T))
 
 """
-    GaussianSC(; T=Float64)
+    GaussianSC(; T=Float64, backend=CPU())
 
 Gaussian space-charge solver. `solve!(sc, x, y, z, charge, gamma; mask=nothing)`
 fits the active particles and stores the fit in `sc.params`;
@@ -60,8 +60,10 @@ mutable struct GaussianSC{T<:AbstractFloat}
     solved::Bool
 end
 
-function GaussianSC(; T::Type{<:AbstractFloat}=Float64)
+function GaussianSC(; T::Type{<:AbstractFloat}=Float64, backend=CPU())
     T in (Float32, Float64) || throw(ArgumentError("GaussianSC supports Float32 and Float64"))
+    # The fit contains only scalars. Evaluation follows the target arrays.
+    backend isa Union{CPU,GPU} || throw(ArgumentError("unsupported backend"))
     return GaussianSC{T}(GaussianSCParams{T}(), false)
 end
 
