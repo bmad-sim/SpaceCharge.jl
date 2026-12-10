@@ -44,14 +44,14 @@ function run_direct_tests()
         @testset "point charge and softening" begin
             sc = DirectSC()
             solve!(sc, [0.0], [0.0], [0.0], [1e-12], 1)
-            Ex, Ey, Ez = test_field_at(sc, sc.qs, 2e-3, 0.0, 0.0)
+            Ex, Ey, Ez = test_field_at(sc, 2e-3, 0.0, 0.0)
             @test Ex ≈ DIRECT_K * 1e-12 / (2e-3)^2 rtol = 1e-12
             @test Ey == 0 && Ez == 0
-            @test all(iszero, test_field_at(sc, sc.qs, 0.0, 0.0, 0.0))
+            @test all(iszero, test_field_at(sc, 0.0, 0.0, 0.0))
 
             scs = DirectSC(; softening_length = 1e-3)
             solve!(scs, [0.0], [0.0], [0.0], [1e-12], 1)
-            Es = test_field_at(scs, scs.qs, 2e-3, 0.0, 0.0)
+            Es = test_field_at(scs, 2e-3, 0.0, 0.0)
             @test Es[1] ≈ DIRECT_K * 1e-12 * 2e-3 / ((2e-3)^2 + (1e-3)^2)^1.5 rtol = 1e-12
         end
 
@@ -63,7 +63,7 @@ function run_direct_tests()
             xt = 2e-3 .* randn(rng, m); yt = 1e-3 .* randn(rng, m); zt = 3e-3 .* randn(rng, m)
             Ex, Ey, Ez = similar(xt), similar(xt), similar(xt)
             @test field!(Ex, Ey, Ez, sc, xt, yt, zt) === (Ex, Ey, Ez)
-            S = [test_field_at(sc, sc.qs, xt[i], yt[i], zt[i]) for i in 1:m]
+            S = [test_field_at(sc, xt[i], yt[i], zt[i]) for i in 1:m]
             @test Ex ≈ first.(S) rtol = 1e-12
             @test Ey ≈ getindex.(S, 2) rtol = 1e-12
             @test Ez ≈ last.(S) rtol = 1e-12
