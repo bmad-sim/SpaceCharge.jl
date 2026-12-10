@@ -1,72 +1,60 @@
-using SpaceCharge
 using Test
+using SpaceCharge
 using KernelAbstractions
 using FFTW
+using LinearAlgebra
+using Random
+using SpecialFunctions: erf
+using AtomicAndPhysicalConstants: C_LIGHT, E_CHARGE, EPS_0
 
-# Evaluate one point through the same supported API as batch callers.
-function test_field_at(sc, x, y, z)
-    coords = ([x], [y], [z])
-    out = map(similar, coords)
-    field!(out..., sc, coords...)
-    return first.(out)
-end
+include("references.jl")
+include("public_interface.jl")
+include("direct.jl")
+include("gaussian.jl")
+include("barnes_hut.jl")
+include("igf3d.jl")
 
-# Conditionally load CUDA for GPU tests
-# Note: CUDA is not a required test dependency. To run GPU tests, install CUDA manually:
-#   using Pkg; Pkg.add("CUDA")
-const CUDA_AVAILABLE = try
-    using CUDA
-    CUDA.functional()
-catch
-    false
-end
-
-# Include individual test modules
-include("test_masked_grid.jl")
-include("test_deposition.jl")
-include("test_threaded_deposition.jl")
-include("test_solvers.jl")
-include("test_solver_reference.jl")
-include("test_pruned_fft.jl")
-include("test_interpolation.jl")
-include("test_potential_fd.jl")
-include("test_potential_accuracy.jl")
-include("test_gaussian.jl")
-include("test_barnes_hut.jl")
-include("test_direct.jl")
-CUDA_AVAILABLE && include("test_gpu.jl")
-
-# Qualitative tests
-@testset "SpaceCharge.jl" begin
-    # Run all test modules
-    run_masked_grid_tests()
-    run_deposition_tests()
-    run_threaded_deposition_tests()
-    run_solver_tests()
-    run_solver_reference_tests()
-    run_pruned_fft_tests()
-    run_solver_reuse_tests()
-    run_potential_anisotropy_test()
-    run_potential_reference_tests()
-    run_potential_accuracy_tests()
-    run_gaussian_tests()
-    run_barnes_hut_tests()
-    run_direct_tests()
-    run_electromagnetic_field_tests()
-    run_free_space_field_tests()
-    
-    # GPU tests only if CUDA is available
-    if CUDA_AVAILABLE
-        run_gpu_tests()
-        run_electromagnetic_field_tests(CUDABackend())
-        run_free_space_field_tests(CUDABackend())
-        run_masked_grid_tests(CUDABackend())
-        run_potential_reference_tests(CUDABackend())
-        run_solver_reuse_tests(CUDABackend())
-    else
-        @info "CUDA not available, skipping GPU tests"
+function solver_workflows(backend, T)
+    @testset "Shared public interface" begin
+        public_interface(backend, T)
+    end
+    @testset "DirectSC" begin
+        direct_fields(backend, T)
+    end
+    @testset "GaussianSC" begin
+        gaussian_fields(backend, T)
+    end
+    @testset "BarnesHutSC" begin
+        barnes_hut_fields(backend, T)
+    end
+    @testset "IGF3D" begin
+        igf_fields(backend, T)
     end
 end
 
-# Quantitative tests
-include("analytical_test.jl")
+if Base.find_package("CUDA") !== nothing
+    import CUDA
+end
+
+@testset verbose=true "SpaceCharge" begin
+    @testset "CPU Float64" begin
+        solver_workflows(CPU(), Float64)
+    end
+    # Load the optional extension after the plain CPU run. Enter its world age
+    # so Julia can dispatch field! with SIMD loaded in this same test process.
+    @eval import SIMD
+    @testset "CPU with SIMD Float32" begin
+        Base.invokelatest(solver_workflows, CPU(), Float32)
+    end
+    if isdefined(@__MODULE__, :CUDA) && CUDA.functional()
+        CUDA.allowscalar(false)
+        @info "Testing CUDA" device=CUDA.name(CUDA.device())
+        @testset "CUDA $T" for T in (Float32, Float64)
+            solver_workflows(get_backend(CUDA.zeros(T, 1)), T)
+        end
+    elseif "--require-cuda" in ARGS
+        error("CUDA validation requested, but a functional CUDA device is unavailable")
+    else
+        @info "Skipping CUDA workloads (CUDA package or device unavailable)"
+    end
+end
