@@ -51,16 +51,20 @@ function igf_fields(backend, T)
         charges = place(vec(q))
         sc = mesh(n)
         solve!(sc, xyz..., charges, 1; bounds)
-        for (gamma, weight) in ((1., 1.), (3., -0.5))
+        # Replace all charges, then return half of every other charge.
+        selected = reshape([isodd(i) for i in eachindex(vec(q))], n)
+        staged_q = ifelse.(selected, -0.5 .* q, -q)
+        for (gamma, expected_q) in ((1., q), (3., staged_q))
             if gamma != 1
                 deposit!(sc, xyz..., -charges)
-                deposit!(sc, xyz..., charges .* T(0.5); clear=false)
+                increment = place(vec(ifelse.(selected, 0.5 .* q, NaN)))
+                deposit!(sc, xyz..., increment; clear=false, mask=on_backend(backend, vec(selected)))
                 @test solve!(sc, gamma) === nothing
             end
             field = electric_field(sc, xyz)
-            reference = [integrated_field(p, nodes, q, spacing, gamma) for p in nodes]
+            reference = [integrated_field(p, nodes, expected_q, spacing, gamma) for p in nodes]
             for d in 1:3
-                ref = weight .* vec(getindex.(reference, d))
+                ref = vec(getindex.(reference, d))
                 # The eight-corner integral subtracts nearly equal terms. Use
                 # the reference's component RMS as the scale for cancellation.
                 rtol = T === Float32 ? 3e-4 : 2e-10

@@ -25,8 +25,9 @@ function public_interface(backend, T)
 
         # Reprepare the same solver with reversed and doubled charge. Include
         # one inactive source. It must have no influence on the frozen field.
-        sources = padded.((xyz..., -2q))
-        @test solve!(sc, sources..., gamma; mask) === nothing
+        sources = map(a -> on_backend(backend, [a; T(NaN)]), (xyz..., -2q))
+        source_mask = on_backend(backend, [i <= length(q) for i in eachindex(sources[1])])
+        @test solve!(sc, sources..., gamma; mask=source_mask) === nothing
         KernelAbstractions.synchronize(backend)
         foreach(a -> fill!(a, T(NaN)), sources)
 
