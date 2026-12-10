@@ -32,21 +32,24 @@ function solver_workflows(backend, T)
     end
 end
 
-if Base.find_package("CUDA") !== nothing
-    import CUDA
+const CUDA_AVAILABLE = try
+    using CUDA
+    CUDA.functional()
+catch
+    false
 end
 
 @testset verbose=true "SpaceCharge" begin
-    @testset "CPU Float64" begin
-        solver_workflows(CPU(), Float64)
+    @testset "CPU $T" for T in (Float32, Float64)
+        solver_workflows(CPU(), T)
     end
-    # Load the optional extension after the plain CPU run. Enter its world age
+    # Load the optional extension after the plain CPU runs. Enter its world age
     # so Julia can dispatch field! with SIMD loaded in this same test process.
     @eval import SIMD
-    @testset "CPU with SIMD Float32" begin
-        Base.invokelatest(solver_workflows, CPU(), Float32)
+    @testset "CPU with SIMD $T" for T in (Float32, Float64)
+        Base.invokelatest(solver_workflows, CPU(), T)
     end
-    if isdefined(@__MODULE__, :CUDA) && CUDA.functional()
+    if CUDA_AVAILABLE
         CUDA.allowscalar(false)
         @info "Testing CUDA" device=CUDA.name(CUDA.device())
         @testset "CUDA $T" for T in (Float32, Float64)
