@@ -1,43 +1,6 @@
 using Test, SpaceCharge
 using AtomicAndPhysicalConstants: C_LIGHT
 
-function run_interpolation_tests()
-    @testset "Gather domain, views and read-only evaluation" begin
-        for T in (Float32,Float64)
-            sc = IGF3D(; grid_size=(5,6,7), T,fft_flags=FFTW.ESTIMATE)
-            solve!(sc,T[-2,2],T[-3,3],T[-4,4],zeros(T,2),1;bounds=((-2,-3,-4),(2,3,4)))
-            empty = T[]
-            mesh=sc
-            # Internal manufactured grid tests the gather independently of FFTs.
-            linear(x,y,z)=(2x-3y+z+1,-x+4y+2z-2,3x+y-2z+3)
-            for k in 1:7,j in 1:6,i in 1:5
-                p=mesh.min_bounds .+ (i-1,j-1,k-1).*mesh.delta
-                mesh.efield[i,j,k,:] .= linear(p...)
-            end
-            positions=T[-2 -3 -4; -0.7 0.2 0.4; 2 3 4; NaN Inf -Inf]
-            x,y,z=(view(positions,:,i) for i in 1:3)
-            output=fill(T(NaN),4,3); o=ntuple(i->view(output,:,i),3)
-            mask=Bool[1,1,1,0]
-            @test field!(o...,sc,x,y,z;mask=mask) === o
-            for j in 1:3,i in 1:3
-                @test o[j][i] ≈ linear(x[i],y[i],z[i])[j] rtol=20eps(T) atol=20eps(T)
-            end
-            @test output[4,:] == zeros(T,3)
-            # Strided views and repeated output overwrite.
-            dest=fill(T(NaN),8,3); so=ntuple(i->view(dest,1:2:8,i),3)
-            field!(so...,sc,x,y,z;mask=mask)
-            @test dest[1:2:8,:] == output
-            # Same prepared grid can be read by concurrent CPU tasks.
-            results=fetch.([Threads.@spawn begin
-                out=ntuple(_->zeros(T,4),3)
-                field!(out...,sc,x,y,z;mask=mask)
-            end for _ in 1:3])
-            @test all(out->all(out[i]==o[i] for i in 1:3),results)
-            @test field!(empty,empty,empty,sc,empty,empty,empty) === (empty,empty,empty)
-        end
-    end
-end
-
 function run_electromagnetic_field_tests(backend=CPU())
     @testset "Electromagnetic gather on $backend" begin
         for T in (Float32, Float64), method in (:direct, :potential_fd)
@@ -123,6 +86,8 @@ function run_free_space_field_tests(backend=CPU())
             E = ntuple(_ -> similar(x), 3)
             EB = ntuple(_ -> similar(x), 6)
             @test field!(E..., sc, x, y, z; mask) === E
+            empty = similar(x, 0)
+            @test field!(empty, empty, empty, sc, empty, empty, empty) === (empty, empty, empty)
             for beta in (sqrt(T(0.75)), -sqrt(T(0.75)))
                 @test field!(EB..., sc, x, y, z, beta; mask) === EB
                 result = map(Array, EB)

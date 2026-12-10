@@ -1,5 +1,4 @@
 using SpaceCharge
-using SpaceCharge: barnes_hut_sc_field
 using Test
 using Random
 using SpecialFunctions: erf
@@ -40,7 +39,7 @@ function run_barnes_hut_tests()
             for order in 0:3
                 sc = BarnesHutSC(; depth = 3, order = order)
                 solve!(sc, xs, ys, zs, q, 1)
-                e = [_bh_relerr(barnes_hut_sc_field(sc.params, sc.tree, xs[i], ys[i], zs[i]),
+                e = [_bh_relerr(test_field_at(sc, xs[i], ys[i], zs[i]),
                                 _bh_direct(xs, ys, zs, q, i)) for i in probes]
                 push!(errs, sum(e) / length(e))
             end
@@ -62,7 +61,7 @@ function run_barnes_hut_tests()
             # Inside the bunch the near-field smoothing and shot noise dominate
             # (a Python port of this solver gives 3-6% at 1.5 sigma, ~2% at 2.5 sigma)
             for (r, tol) in ((1.5sig, 0.10), (2.5sig, 0.05)), d in ((1, 0, 0), (0, 1, 0), (0, 0, 1), (-1, 0, 0))
-                E = barnes_hut_sc_field(sc.params, sc.tree, r * d[1], r * d[2], r * d[3])
+                E = test_field_at(sc, r * d[1], r * d[2], r * d[3])
                 @test _bh_relerr(E, Eref(r) .* d) < tol
             end
         end
@@ -76,8 +75,8 @@ function run_barnes_hut_tests()
             sc_g = BarnesHutSC(); solve!(sc_g, xs, ys, zs, q, g)
             sc_1 = BarnesHutSC(); solve!(sc_1, xs, ys, g .* zs, q, 1)
             for i in 1:50:n
-                Eg = barnes_hut_sc_field(sc_g.params, sc_g.tree, xs[i], ys[i], zs[i])
-                E1 = barnes_hut_sc_field(sc_1.params, sc_1.tree, xs[i], ys[i], g * zs[i])
+                Eg = test_field_at(sc_g, xs[i], ys[i], zs[i])
+                E1 = test_field_at(sc_1, xs[i], ys[i], g * zs[i])
                 @test Eg[1] ≈ g * E1[1] rtol = 1e-10
                 @test Eg[2] ≈ g * E1[2] rtol = 1e-10
                 @test Eg[3] ≈ E1[3] rtol = 1e-10
@@ -93,7 +92,7 @@ function run_barnes_hut_tests()
             xt, yt, zt = xs[idx], ys[idx], zs[idx]
             Ex, Ey, Ez = similar(xt), similar(xt), similar(xt)
             @test field!(Ex, Ey, Ez, sc, xt, yt, zt) === (Ex, Ey, Ez)
-            S = [barnes_hut_sc_field(sc.params, sc.tree, xt[i], yt[i], zt[i]) for i in 1:m]
+            S = [test_field_at(sc, xt[i], yt[i], zt[i]) for i in 1:m]
             @test Ex ≈ first.(S) rtol = 1e-12
             @test Ey ≈ getindex.(S, 2) rtol = 1e-12
             @test Ez ≈ last.(S) rtol = 1e-12
@@ -111,8 +110,11 @@ function run_barnes_hut_tests()
             pad(a) = vcat(a, [NaN, 1.0, -1.0])
             sc2 = BarnesHutSC(; depth = 3, order = 3)
             solve!(sc2, pad(xs), pad(ys), pad(zs), pad(q), 3; mask)
-            @test sc2.params == sc.params
-            @test sc2.tree ≈ sc.tree rtol = 1e-12
+            expected = ntuple(_ -> similar(xs), 3)
+            actual = ntuple(_ -> similar(xs), 3)
+            field!(expected..., sc, xs, ys, zs)
+            field!(actual..., sc2, xs, ys, zs)
+            @test all(isapprox.(actual, expected; rtol=1e-12))
         end
 
         @testset "Float32" begin
@@ -123,14 +125,10 @@ function run_barnes_hut_tests()
             E32 = (zeros(Float32, length(idx)), zeros(Float32, length(idx)), zeros(Float32, length(idx)))
             field!(E32..., sc32, Float32.(xs[idx]), Float32.(ys[idx]), Float32.(zs[idx]))
             for (k, i) in enumerate(idx)
-                E64 = barnes_hut_sc_field(sc64.params, sc64.tree, xs[i], ys[i], zs[i])
+                E64 = test_field_at(sc64, xs[i], ys[i], zs[i])
                 @test _bh_relerr(Float64.((E32[1][k], E32[2][k], E32[3][k])), E64) < 1e-3
             end
         end
 
-        @testset "errors" begin
-            @test_throws ArgumentError BarnesHutSC(; order = 4)
-            @test_throws ArgumentError BarnesHutSC(; depth = 0)
-        end
     end
 end

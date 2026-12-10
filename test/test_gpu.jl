@@ -48,7 +48,7 @@ function run_gpu_tests()
             @test Array(gpu.rho) == -expected
         end
     end
-    @testset "CUDA privatized deposition workspace reuse" begin
+    @testset "CUDA repeated signed deposition" begin
         for T in (Float32, Float64)
             n = 20003
             gpu = IGF3D(; grid_size=(5,5,5), T, backend=CUDABackend())
@@ -67,18 +67,14 @@ function run_gpu_tests()
             solve!(cpu,x,y,z,q,1;mask,bounds)
             solve!(gpu,particles...,1;mask=device_mask,bounds)
             @test Array(gpu.rho) == cpu.rho
-            scratch = gpu._deposit_workspace
-            @test size(scratch) == (5,5,5,16)
             deposit!(gpu,particles...;mask=device_mask,clear=false)
             @test Array(gpu.rho) == 2cpu.rho
-            @test gpu._deposit_workspace === scratch
-            # A small batch takes the direct path; a subsequent large batch
-            # must clear and reuse the partial-grid workspace correctly.
+            # A small batch followed by a large batch
+            # must produce the same result as the initial large batch.
             small = map(a -> view(a, 1:3), particles)
             deposit!(gpu,small...;clear=true)
             deposit!(gpu,particles...;mask=device_mask)
             @test Array(gpu.rho) == cpu.rho
-            @test gpu._deposit_workspace === scratch
         end
     end
     @testset "CUDA direct fields against independent reference" begin

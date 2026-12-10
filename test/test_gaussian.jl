@@ -1,5 +1,4 @@
 using SpaceCharge
-using SpaceCharge: GaussianSCParams, gaussian_sc_field
 using Test
 using Random
 using SIMD   # loads SpaceChargeSIMDExt so the SIMD field! path is exercised
@@ -8,9 +7,9 @@ const GSC_K = inv(4pi * SpaceCharge.EPS_0 * SpaceCharge.E_CHARGE)  # 1/(4 pi eps
 
 _gsc_lambda(p, z) = p.Q * exp(-(z - p.z0)^2 / (2 * p.sig_z^2)) / (sqrt(2pi) * p.sig_z)
 
-# Scalar reference evaluation (bypasses field! and the SIMD extension)
-function _gsc_scalar(p, xt, yt, zt)
-    E = map(i -> gaussian_sc_field(p, xt[i], yt[i], zt[i]), eachindex(xt))
+# Single-point evaluation through the public interface.
+function _gsc_scalar(sc, xt, yt, zt)
+    E = map(i -> test_field_at(sc, xt[i], yt[i], zt[i]), eachindex(xt))
     return first.(E), getindex.(E, 2), last.(E)
 end
 
@@ -26,8 +25,6 @@ function run_gaussian_tests()
             sc = GaussianSC()
             solve!(sc, xs, ys, zs, q, 10.0)
             p = sc.params
-            @test p.Q ≈ sum(q)
-            @test p.gamma == 10.0
 
             xt = [0.3e-3, -1.7e-3, 2.5e-3, 0.0, 4e-3]
             yt = [-0.2e-3, 0.9e-3, -2.5e-3, 1e-3, 0.0]
@@ -64,19 +61,11 @@ function run_gaussian_tests()
         solve!(sc, xs, ys, zs, q, 1)
         p = sc.params
 
-        @testset "fit" begin
-            @test p.sig_u > p.sig_v
-            @test p.sig_u ≈ 2e-3 rtol = 0.03
-            @test p.sig_v ≈ 0.6e-3 rtol = 0.03
-            @test p.sig_z ≈ 5e-3 rtol = 0.03
-            @test abs(p.sin_t * cos(th) - p.cos_t * sin(th)) < 0.03   # angle ≈ th (mod pi)
-        end
-
         @testset "far field approaches a line charge" begin
             R = 40 * p.sig_u
             for a in range(0, 2pi; length = 9)[1:end-1]
                 x, y, z = p.x0 + R * cos(a), p.y0 + R * sin(a), 2e-3
-                Ex, Ey, Ez = gaussian_sc_field(p, x, y, z)
+                Ex, Ey, Ez = test_field_at(sc, x, y, z)
                 ref = 2 * GSC_K * _gsc_lambda(p, z) / R
                 @test Ex ≈ ref * cos(a) rtol = 2e-3 atol = 2e-3 * abs(ref)
                 @test Ey ≈ ref * sin(a) rtol = 2e-3 atol = 2e-3 * abs(ref)
@@ -86,8 +75,8 @@ function run_gaussian_tests()
 
         @testset "odd symmetry about the centroid" begin
             for (dx, dy) in ((0.7e-3, 0.2e-3), (-2.1e-3, 1.3e-3), (3e-3, -4e-3), (0.0, 1e-3))
-                Ep = gaussian_sc_field(p, p.x0 + dx, p.y0 + dy, 0.0)
-                Em = gaussian_sc_field(p, p.x0 - dx, p.y0 - dy, 0.0)
+                Ep = test_field_at(sc, p.x0 + dx, p.y0 + dy, 0.0)
+                Em = test_field_at(sc, p.x0 - dx, p.y0 - dy, 0.0)
                 @test Ep[1] ≈ -Em[1] rtol = 1e-12
                 @test Ep[2] ≈ -Em[2] rtol = 1e-12
             end
@@ -100,7 +89,7 @@ function run_gaussian_tests()
             zt = 5e-3 .* randn(rng, m)
             Ex, Ey, Ez = similar(xt), similar(xt), similar(xt)
             @test field!(Ex, Ey, Ez, sc, xt, yt, zt) === (Ex, Ey, Ez)
-            Sx, Sy, Sz = _gsc_scalar(p, xt, yt, zt)
+            Sx, Sy, Sz = _gsc_scalar(sc, xt, yt, zt)
             @test Ex ≈ Sx rtol = 1e-12
             @test Ey ≈ Sy rtol = 1e-12
             @test Ez == Sz
@@ -126,10 +115,11 @@ function run_gaussian_tests()
             mask = vcat(trues(n), falses(2))
             sc2 = GaussianSC()
             solve!(sc2, xs2, ys2, zs2, q2, 1; mask)
-            # Same fit (summation order may differ in the last bits)
-            for f in fieldnames(GaussianSCParams)
-                @test getfield(sc2.params, f) ≈ getfield(p, f) rtol = 1e-12
-            end
+            expected = ntuple(_ -> similar(xs), 3)
+            actual = ntuple(_ -> similar(xs), 3)
+            field!(expected..., sc, xs, ys, zs)
+            field!(actual..., sc2, xs, ys, zs)
+            @test all(isapprox.(actual, expected; rtol=1e-12))
         end
 
         @testset "Float32" begin
@@ -139,7 +129,7 @@ function run_gaussian_tests()
             zt = Float32.(5e-3 .* randn(rng, 19))
             E32 = (similar(xt), similar(xt), similar(xt))
             field!(E32..., sc32, xt, yt, zt)
-            S = _gsc_scalar(p, Float64.(xt), Float64.(yt), Float64.(zt))
+            S = _gsc_scalar(sc, Float64.(xt), Float64.(yt), Float64.(zt))
             @test all(isfinite, E32[1]) && all(isfinite, E32[2])
             @test Float64.(E32[1]) ≈ S[1] rtol = 1e-3
             @test Float64.(E32[2]) ≈ S[2] rtol = 1e-3

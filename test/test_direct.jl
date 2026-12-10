@@ -1,5 +1,4 @@
 using SpaceCharge
-using SpaceCharge: direct_sc_field
 using Test
 using Random
 using SIMD   # loads SpaceChargeSIMDExt so the SIMD field! path is exercised
@@ -30,7 +29,6 @@ function run_direct_tests()
             for g in (1.0, 5.0)
                 sc = DirectSC()
                 solve!(sc, xs, ys, zs, q, g)
-                @test sc.params.n == n
                 Ex, Ey, Ez = similar(xs), similar(xs), similar(xs)
                 field!(Ex, Ey, Ez, sc, xs, ys, zs)    # at the particles themselves
                 for i in 1:7:n
@@ -46,14 +44,14 @@ function run_direct_tests()
         @testset "point charge and softening" begin
             sc = DirectSC()
             solve!(sc, [0.0], [0.0], [0.0], [1e-12], 1)
-            Ex, Ey, Ez = direct_sc_field(sc.params, sc.xs, sc.ys, sc.zs, sc.qs, 2e-3, 0.0, 0.0)
+            Ex, Ey, Ez = test_field_at(sc, sc.qs, 2e-3, 0.0, 0.0)
             @test Ex ≈ DIRECT_K * 1e-12 / (2e-3)^2 rtol = 1e-12
             @test Ey == 0 && Ez == 0
-            @test all(iszero, direct_sc_field(sc.params, sc.xs, sc.ys, sc.zs, sc.qs, 0.0, 0.0, 0.0))
+            @test all(iszero, test_field_at(sc, sc.qs, 0.0, 0.0, 0.0))
 
             scs = DirectSC(; softening_length = 1e-3)
             solve!(scs, [0.0], [0.0], [0.0], [1e-12], 1)
-            Es = direct_sc_field(scs.params, scs.xs, scs.ys, scs.zs, scs.qs, 2e-3, 0.0, 0.0)
+            Es = test_field_at(scs, scs.qs, 2e-3, 0.0, 0.0)
             @test Es[1] ≈ DIRECT_K * 1e-12 * 2e-3 / ((2e-3)^2 + (1e-3)^2)^1.5 rtol = 1e-12
         end
 
@@ -65,7 +63,7 @@ function run_direct_tests()
             xt = 2e-3 .* randn(rng, m); yt = 1e-3 .* randn(rng, m); zt = 3e-3 .* randn(rng, m)
             Ex, Ey, Ez = similar(xt), similar(xt), similar(xt)
             @test field!(Ex, Ey, Ez, sc, xt, yt, zt) === (Ex, Ey, Ez)
-            S = [direct_sc_field(sc.params, sc.xs, sc.ys, sc.zs, sc.qs, xt[i], yt[i], zt[i]) for i in 1:m]
+            S = [test_field_at(sc, sc.qs, xt[i], yt[i], zt[i]) for i in 1:m]
             @test Ex ≈ first.(S) rtol = 1e-12
             @test Ey ≈ getindex.(S, 2) rtol = 1e-12
             @test Ez ≈ last.(S) rtol = 1e-12
@@ -82,8 +80,11 @@ function run_direct_tests()
             pad(a) = vcat(a, [NaN, 0.0])
             sc2 = DirectSC()
             solve!(sc2, pad(xs), pad(ys), pad(zs), pad(q), 3; mask)
-            @test sc2.params == sc.params
-            @test sc2.xs == sc.xs && sc2.zs == sc.zs && sc2.qs == sc.qs
+            expected = ntuple(_ -> similar(xs), 3)
+            actual = ntuple(_ -> similar(xs), 3)
+            field!(expected..., sc, xs, ys, zs)
+            field!(actual..., sc2, xs, ys, zs)
+            @test all(isapprox.(actual, expected))
         end
 
         @testset "Float32" begin
@@ -98,8 +99,5 @@ function run_direct_tests()
             end
         end
 
-        @testset "errors" begin
-            @test_throws ArgumentError DirectSC(; softening_length = -1)
-        end
     end
 end

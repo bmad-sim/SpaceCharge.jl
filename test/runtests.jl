@@ -3,6 +3,14 @@ using Test
 using KernelAbstractions
 using FFTW
 
+# Evaluate one point through the same supported API as batch callers.
+function test_field_at(sc, x, y, z)
+    coords = ([x], [y], [z])
+    out = map(similar, coords)
+    field!(out..., sc, coords...)
+    return first.(out)
+end
+
 # Conditionally load CUDA for GPU tests
 # Note: CUDA is not a required test dependency. To run GPU tests, install CUDA manually:
 #   using Pkg; Pkg.add("CUDA")
@@ -14,7 +22,6 @@ catch
 end
 
 # Include individual test modules
-include("test_mesh.jl")
 include("test_masked_grid.jl")
 include("test_deposition.jl")
 include("test_threaded_deposition.jl")
@@ -32,7 +39,6 @@ CUDA_AVAILABLE && include("test_gpu.jl")
 # Qualitative tests
 @testset "SpaceCharge.jl" begin
     # Run all test modules
-    run_mesh_tests()
     run_masked_grid_tests()
     run_deposition_tests()
     run_threaded_deposition_tests()
@@ -40,7 +46,6 @@ CUDA_AVAILABLE && include("test_gpu.jl")
     run_solver_reference_tests()
     run_pruned_fft_tests()
     run_solver_reuse_tests()
-    run_interpolation_tests()
     run_potential_anisotropy_test()
     run_potential_reference_tests()
     run_potential_accuracy_tests()

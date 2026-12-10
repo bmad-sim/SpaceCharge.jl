@@ -13,22 +13,15 @@ function run_masked_grid_tests(backend=CPU())
             expected = ntuple(_ -> similar(x), 3)
             actual = ntuple(_ -> similar(x), 3)
             rtol = T === Float32 ? 5e-5 : 5e-13
-            workspace = nothing
             explicit_bounds = (T.((-0.01, -0.01, 0)), T.((0.01, 0.01, 0.02)))
             for (gamma, bounds) in ((T(1), nothing), (T(2), explicit_bounds))
                 solve!(compact, x[1:3], y[1:3], z[1:3], q[1:3], gamma; bounds)
                 @test solve!(masked, x, y, z, q, gamma; mask, bounds) === nothing
                 field!(expected..., compact, x, y, z; mask)
                 @test field!(actual..., masked, x, y, z; mask) === actual
-                @test masked.delta == compact.delta
                 for k in 1:3
                     @test Array(actual[k]) ≈ Array(expected[k]) rtol=rtol
                     @test iszero(Array(actual[k])[4])
-                end
-                if workspace === nothing
-                    workspace = masked._workspace
-                else
-                    @test masked._workspace === workspace
                 end
             end
         end
