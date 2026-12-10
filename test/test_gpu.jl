@@ -6,7 +6,7 @@ function run_gpu_tests()
     test_cathode_geometry(CUDABackend())
     @testset "CUDA CIC faces, masks and accumulation" begin
         for T in (Float32,Float64)
-            gpu = FFTIGF((3,5,9);T,backend=CUDABackend())
+            gpu = IGF3D(; grid_size=(3,5,9), T,backend=CUDABackend())
             x = T[0,1,.25,0,1,NaN]
             y = T[0,1,.375,1,0,NaN]
             z = T[0,1,.4375,1,0,NaN]
@@ -30,12 +30,11 @@ function run_gpu_tests()
             empty = CUDA.zeros(T,0)
             deposit!(gpu,empty,empty,empty,empty;clear=false)
             @test Array(gpu.rho) == expected
-            @test_throws ArgumentError deposit!(gpu,particles...;mask)
         end
     end
     @testset "CUDA contended signed deposition" begin
         for T in (Float32,Float64)
-            gpu = FFTIGF((5,5,5);T,backend=CUDABackend())
+            gpu = IGF3D(; grid_size=(5,5,5), T,backend=CUDABackend())
             n = 83_017
             x,y,z = (CUDA.fill(T(v),n) for v in (.125,.375,.625))
             q = CuArray([isodd(i) ? T(2.0^-30) : -T(2.0^-31) for i in 1:n])
@@ -52,8 +51,8 @@ function run_gpu_tests()
     @testset "CUDA privatized deposition workspace reuse" begin
         for T in (Float32, Float64)
             n = 20003
-            gpu = FFTIGF((5,5,5); T, backend=CUDABackend())
-            cpu = FFTIGF((5,5,5); T, fft_flags=FFTW.ESTIMATE)
+            gpu = IGF3D(; grid_size=(5,5,5), T, backend=CUDABackend())
+            cpu = IGF3D(; grid_size=(5,5,5), T, fft_flags=FFTW.ESTIMATE)
             x = T[mod(i, 3) / 2 for i in 1:n]
             y = T[mod(i + 1, 3) / 2 for i in 1:n]
             z = T[mod(i + 2, 3) / 2 for i in 1:n]
@@ -97,8 +96,8 @@ function run_gpu_tests()
             q=fill(T(1e-12/n),n); host_mask=fill(true,n); host_mask[3:7:end].=false
             for a in (host...,q);a[.!host_mask].=T(NaN);end
             particles=CuArray.((host...,q));mask=CuArray(host_mask)
-            gpu=FFTIGF((8,9,10);T,backend=CUDABackend())
-            cpu=FFTIGF((8,9,10);T,fft_flags=FFTW.ESTIMATE)
+            gpu=IGF3D(; grid_size=(8,9,10), T,backend=CUDABackend())
+            cpu=IGF3D(; grid_size=(8,9,10), T,fft_flags=FFTW.ESTIMATE)
             solve!(gpu,particles...,2;mask)
             solve!(cpu,host...,q,2;mask=host_mask)
             out=ntuple(_->similar(particles[1]),3);expected=ntuple(_->zeros(T,n),3)
@@ -120,10 +119,6 @@ function run_gpu_tests()
             fill!(mask,false)
             field!(out...,gpu,particles[1:3]...;mask)
             @test all(a->all(iszero,Array(a)),out)
-            fill!(mask,true)
-            @test_throws ArgumentError solve!(gpu,particles...,1;mask=host_mask)
-            @test_throws DimensionMismatch solve!(gpu,particles...,1;mask=CUDA.ones(Bool,1))
-            @test_throws ArgumentError field!(expected...,gpu,particles[1:3]...)
         end
     end
 end

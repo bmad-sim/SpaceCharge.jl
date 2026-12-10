@@ -15,7 +15,7 @@ end
 
 # Include individual test modules
 include("test_mesh.jl")
-include("test_unsafe.jl")
+include("test_masked_grid.jl")
 include("test_deposition.jl")
 include("test_threaded_deposition.jl")
 include("test_solvers.jl")
@@ -33,7 +33,7 @@ CUDA_AVAILABLE && include("test_gpu.jl")
 @testset "SpaceCharge.jl" begin
     # Run all test modules
     run_mesh_tests()
-    run_unsafe_tests()
+    run_masked_grid_tests()
     run_deposition_tests()
     run_threaded_deposition_tests()
     run_solver_tests()
@@ -48,12 +48,14 @@ CUDA_AVAILABLE && include("test_gpu.jl")
     run_barnes_hut_tests()
     run_direct_tests()
     run_electromagnetic_field_tests()
+    run_free_space_field_tests()
     
     # GPU tests only if CUDA is available
     if CUDA_AVAILABLE
         run_gpu_tests()
         run_electromagnetic_field_tests(CUDABackend())
-        run_unsafe_tests(CUDABackend())
+        run_free_space_field_tests(CUDABackend())
+        run_masked_grid_tests(CUDABackend())
         run_potential_reference_tests(CUDABackend())
         run_solver_reuse_tests(CUDABackend())
     else

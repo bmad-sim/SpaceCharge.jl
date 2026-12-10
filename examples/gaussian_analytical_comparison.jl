@@ -33,7 +33,7 @@ function main()
     particles_z = randn(num_particles) .* sigma_z
     particles_q = fill(charge_per_particle, num_particles)
 
-    sc = FFTIGF(grid_size)
+    sc = IGF3D(; grid_size=grid_size)
     solve!(sc, particles_x, particles_y, particles_z, particles_q, 1)
     # Keep evaluation points inside the fitted domain.
     z_coords = collect(range(max(sc.min_bounds[3],-0.004),min(sc.max_bounds[3],0.004);length=101))

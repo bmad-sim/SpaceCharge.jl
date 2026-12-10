@@ -18,7 +18,6 @@
 
 const GSC_ROUND_TOL  = 1e-4   # relative sig_u^2 - sig_v^2 below which the round formula is used
 const GSC_FLAT_FLOOR = 1e-6   # minimum sig_v/sig_u (keeps a perfectly flat beam finite)
-const GSC_FADDEEVA_N = 48     # terms in Weideman's approximation of w(z)
 
 """
     GaussianSCParams{T}
@@ -44,11 +43,11 @@ end
 GaussianSCParams{T}() where {T} = GaussianSCParams{T}(ntuple(_ -> zero(T), 9)..., one(T))
 
 """
-    GaussianSC(; T=Float64)
+    GaussianSC(; T=Float64, backend=CPU())
 
 Gaussian space-charge solver. `solve!(sc, x, y, z, charge, gamma; mask=nothing)`
 fits the active particles and stores the fit in `sc.params`;
-`field!(Ex, Ey, Ez, sc, xt, yt, zt; mask=nothing)` evaluates the lab-frame
+`field!(Ex, Ey, Ez, sc, x, y, z; mask=nothing)` evaluates the lab-frame
 field in V/m. Works with CPU and GPU arrays. With SIMD.jl loaded, dense CPU
 vectors are evaluated SIMD lanes at a time.
 
@@ -57,29 +56,21 @@ kernel, with `SpaceCharge.gaussian_sc_field(sc.params, x, y, z)`.
 """
 mutable struct GaussianSC{T<:AbstractFloat}
     params::GaussianSCParams{T}
-    solved::Bool
 end
 
-function GaussianSC(; T::Type{<:AbstractFloat}=Float64)
+function GaussianSC(; T::Type{<:AbstractFloat}=Float64, backend=CPU())
     T in (Float32, Float64) || throw(ArgumentError("GaussianSC supports Float32 and Float64"))
-    return GaussianSC{T}(GaussianSCParams{T}(), false)
+    # The fit contains only scalars. Evaluation follows the target arrays.
+    backend isa Union{CPU,GPU} || throw(ArgumentError("unsupported backend"))
+    return GaussianSC{T}(GaussianSCParams{T}())
 end
 
 Base.show(io::IO, sc::GaussianSC{T}) where {T} =
-    print(io, "GaussianSC{", T, "}(", sc.solved ? "solved" : "unsolved", ")")
+    print(io, "GaussianSC{", T, "}()")
 
-function _gsc_check(arrays::Tuple, mask)
-    a1 = first(arrays)
-    for a in arrays
-        a isa AbstractVector || throw(ArgumentError("expected a vector"))
-        axes(a) == axes(a1) || throw(DimensionMismatch("array axes must match"))
-    end
-    if mask !== nothing
-        mask isa AbstractVector{Bool} || throw(ArgumentError("mask must be a Boolean vector"))
-        axes(mask) == axes(a1) || throw(DimensionMismatch("mask axes must match"))
-    end
-    return nothing
-end
+# Branch before loading an inactive element, including on device.
+@inline _masked_value(keep, i, a) = keep ? (@inbounds a[i]) : zero(eltype(a))
+_masked_values(a, mask) = _masked_value.(mask, eachindex(a), Ref(a))
 
 """
     solve!(sc::GaussianSC, x, y, z, charge, gamma; mask=nothing)
@@ -87,27 +78,24 @@ end
 Fit the active particles (charge-weighted centroid, transverse principal axes
 and rms sizes, rms bunch length) and store the result in `sc.params`.
 Inactive particles (`mask[i] == false`) are skipped; their coordinates and
-charges may be non-finite. Throws if the active charge is zero, or if the beam
-has no transverse or no longitudinal extent. A transversely flat beam has its
+charges may be non-finite. The model requires nonzero active charge and
+nonzero transverse and longitudinal extent. A transversely flat beam has its
 minor size floored at `GSC_FLAT_FLOOR*sig_u`. Returns `nothing`.
 """
 function solve!(sc::GaussianSC{T}, x, y, z, charge, gamma; mask=nothing) where {T}
-    _gsc_check((x, y, z, charge), mask)
-    g = _gamma(T, gamma)
-    isempty(x) && throw(ArgumentError("at least one active particle is required"))
+    g = T(gamma)
 
     # Inactive entries become exact zeros so non-finite values never reach the sums
     if mask === nothing
         q, xa, ya, za = charge, x, y, z
     else
-        q  = ifelse.(mask, charge, zero(eltype(charge)))
-        xa = ifelse.(mask, x, zero(eltype(x)))
-        ya = ifelse.(mask, y, zero(eltype(y)))
-        za = ifelse.(mask, z, zero(eltype(z)))
+        q  = _masked_values(charge, mask)
+        xa = _masked_values(x, mask)
+        ya = _masked_values(y, mask)
+        za = _masked_values(z, mask)
     end
 
     Q = T(sum(q))
-    (isfinite(Q) && Q != 0) || throw(ArgumentError("total active charge must be finite and nonzero"))
 
     # Charge-weighted centroid
     x0 = T(sum(q .* xa)) / Q
@@ -133,12 +121,9 @@ function solve!(sc::GaussianSC{T}, x, y, z, charge, gamma; mask=nothing) where {
     sig_v = sqrt(abs(half_tr - half_diff))
     sig_z = sqrt(abs(szz))
 
-    (isfinite(sig_u) && sig_u > 0) || throw(ArgumentError("beam has no transverse extent"))
-    (isfinite(sig_z) && sig_z > 0) || throw(ArgumentError("beam has no longitudinal extent"))
     sig_v = max(sig_v, T(GSC_FLAT_FLOOR) * sig_u)
 
     sc.params = GaussianSCParams{T}(Q, x0, y0, z0, T(cos_t), T(sin_t), sig_u, sig_v, sig_z, g)
-    sc.solved = true
     return nothing
 end
 
@@ -146,58 +131,13 @@ end
 # Branch-free building blocks (scalar / GPU / SIMD.Vec)
 # ---------------------------------------------------------------------------
 
-# Lane-wise select. Scalar Bool: ifelse. SIMD.Vec{N,Bool}: see SpaceChargeSIMDExt.
-@inline _gsc_sel(m::Bool, a, b) = ifelse(m, a, b)
-
 # 1 - exp(-a) without cancellation for small a (expm1 has no SIMD.Vec method).
 @inline function _gsc_one_minus_exp_neg(a, ::Type{T}) where {T}
     series = a * (1 - a * (T(1/2) - a * (T(1/6) - a / 24)))
-    return _gsc_sel(a < T(1e-3), series, 1 - exp(-a))
+    return _select(a < T(1e-3), series, 1 - exp(-a))
 end
 
-# Weideman's coefficients for w(z) (SIAM J. Numer. Anal. 31, 1497 (1994)).
-function _gsc_faddeeva_coeff(N, ::Type{T}) where {T}
-    M = 2N
-    L = sqrt(N / sqrt(T(2)))
-    t = [L * tan(k * T(pi) / M / 2) for k in (-M+1):(M-1)]
-    f = vcat(zero(T), [(L^2 + ti^2) * exp(-ti^2) for ti in t])
-    a = real.(fft(fftshift(f))) / (2M)
-    return T.(a[2:N+1]), T(L)
-end
-
-# Faddeeva w(z) for z = zr + i*zi in the closed first quadrant (zr, zi >= 0),
-# written in explicit real/imaginary arithmetic so it is generic over scalars
-# and SIMD.Vec. No reflection is needed: callers always pass |u|, |v|.
-@generated function _gsc_faddeeva(zr::V, zi::V) where {V}
-    # Scalar float type of V: V itself, or T for SIMD.Vec{N,T} (eltype is not
-    # defined on the Vec type, only on values, so read the type parameter)
-    T = V <: AbstractFloat ? V : last(V.parameters)
-    T <: AbstractFloat || return :(throw(ArgumentError("unsupported argument type $V")))
-    a, L = _gsc_faddeeva_coeff(GSC_FADDEEVA_N, T)
-    a = reverse(a)
-    horner = Expr(:block)
-    for k in 2:length(a)
-        push!(horner.args, :((pr, pim) = (pr * Zr - pim * Zi + $(a[k]), pr * Zi + pim * Zr)))
-    end
-    return quote
-        # 1/(L - i z), with L - i z = (L + zi) - i zr
-        dr = $L + zi
-        d2 = dr * dr + zr * zr
-        ir = dr / d2
-        ii = zr / d2
-        # Z = (L + i z)/(L - i z), with L + i z = (L - zi) + i zr
-        ur = $L - zi
-        Zr = ur * ir - zr * ii
-        Zi = ur * ii + zr * ir
-        pr  = zero(zr) + $(a[1])
-        pim = zero(zr)
-        $horner
-        # w = (2 p(Z)/(L - i z) + 1/sqrt(pi)) / (L - i z)
-        tr = 2 * (pr * ir - pim * ii) + $(T(1 / sqrt(pi)))
-        ti = 2 * (pr * ii + pim * ir)
-        return tr * ir - ti * ii, tr * ii + ti * ir
-    end
-end
+include("faddeeva.jl")
 
 """
     gaussian_sc_field(p::GaussianSCParams, x, y, z) -> (Ex, Ey, Ez)
@@ -238,15 +178,14 @@ Branch free; `x, y, z` may be scalars (CPU or inside a GPU kernel) or
     r2  = Ua * Ua + Va * Va + floatmin(T)
     f   = 2 * _gsc_one_minus_exp_neg(r2 / (2 * sr2), T) / r2
 
-    Eu = _gsc_sel(is_round, f * Ua, Eu_ell)
-    Ev = _gsc_sel(is_round, f * Va, Ev_ell)
-    Eu = _gsc_sel(U < 0, -Eu, Eu)
-    Ev = _gsc_sel(V < 0, -Ev, Ev)
+    Eu = _select(is_round, f * Ua, Eu_ell)
+    Ev = _select(is_round, f * Va, Ev_ell)
+    Eu = _select(U < 0, -Eu, Eu)
+    Ev = _select(V < 0, -Ev, Ev)
 
     # Line density lambda(z) [C/m] times k = 1/(4 pi eps0) [V m/C]
-    # (EPS_0 is in 1/(eV*m); EPS_0 * E_CHARGE is the SI permittivity in F/m)
     lam   = p.Q * exp(-dz * dz / (2 * p.sig_z * p.sig_z)) / (sqrt(T(2pi)) * p.sig_z)
-    scale = T(inv(4pi * EPS_0 * E_CHARGE)) * lam
+    scale = _coulomb_constant(T) * lam
 
     Ex = scale * (p.cos_t * Eu - p.sin_t * Ev)
     Ey = scale * (p.sin_t * Eu + p.cos_t * Ev)
@@ -257,50 +196,57 @@ end
 # field!
 # ---------------------------------------------------------------------------
 
-@kernel function _gsc_field_kernel!(Ex, Ey, Ez, p, xt, yt, zt, mask)
-    i = @index(Global, Linear)
-    if _is_included(mask, i)
-        @inbounds ex, ey, ez = gaussian_sc_field(p, xt[i], yt[i], zt[i])
-        @inbounds Ex[i] = ex; @inbounds Ey[i] = ey; @inbounds Ez[i] = ez
-    else
-        @inbounds Ex[i] = zero(eltype(Ex)); @inbounds Ey[i] = zero(eltype(Ey)); @inbounds Ez[i] = zero(eltype(Ez))
-    end
-end
-
-# Scalar CPU evaluation over the index range `r`
-function _gsc_field_range!(Ex, Ey, Ez, p, xt, yt, zt, mask, r)
-    @inbounds for i in r
+@inline function _gsc_field_row!(Ex, Ey, Ez, B, scale, p, xt, yt, zt, mask, i)
+    @inbounds begin
         if _is_included(mask, i)
-            Ex[i], Ey[i], Ez[i] = gaussian_sc_field(p, xt[i], yt[i], zt[i])
+            ex, ey, ez = gaussian_sc_field(p, xt[i], yt[i], zt[i])
         else
-            Ex[i] = zero(eltype(Ex)); Ey[i] = zero(eltype(Ey)); Ez[i] = zero(eltype(Ez))
+            ex = ey = ez = zero(eltype(Ex))
+        end
+        Ex[i], Ey[i], Ez[i] = ex, ey, ez
+        if B !== nothing
+            Bx, By, Bz = B
+            Bx[i], By[i], Bz[i] = _magnetic_field(ex, ey, scale)
         end
     end
     return nothing
 end
 
-# CPU evaluation. SpaceChargeSIMDExt adds a more specific SIMD method for dense vectors.
-_gsc_field_cpu!(Ex, Ey, Ez, p, xt, yt, zt, mask) =
-    _gsc_field_range!(Ex, Ey, Ez, p, xt, yt, zt, mask, eachindex(xt))
+@kernel function _gsc_field_kernel!(Ex, Ey, Ez, B, scale, p, xt, yt, zt, mask)
+    i = @index(Global, Linear)
+    _gsc_field_row!(Ex, Ey, Ez, B, scale, p, xt, yt, zt, mask, i)
+end
 
-"""
-    field!(Ex, Ey, Ez, sc::GaussianSC, xt, yt, zt; mask=nothing)
+function _gsc_field_range!(Ex, Ey, Ez, B, scale, p, xt, yt, zt, mask, r)
+    for i in r
+        _gsc_field_row!(Ex, Ey, Ez, B, scale, p, xt, yt, zt, mask, i)
+    end
+    return nothing
+end
 
-Evaluate the field prepared by the last `solve!` at `(xt, yt, zt)`, overwriting
-and returning `(Ex, Ey, Ez)` in V/m. Inactive points (`mask[i] == false`) get
-zero field and their coordinates are not used. GPU arrays use a
-KernelAbstractions kernel; with SIMD.jl loaded, dense CPU vectors are evaluated
-SIMD lanes at a time.
-"""
-function field!(Ex, Ey, Ez, sc::GaussianSC, xt, yt, zt; mask=nothing)
-    _gsc_check((xt, yt, zt, Ex, Ey, Ez), mask)
-    sc.solved || throw(ArgumentError("call solve! before field!"))
-    isempty(xt) && return (Ex, Ey, Ez)
+# SpaceChargeSIMDExt specializes this method for dense vectors.
+_gsc_field_cpu!(Ex, Ey, Ez, B, scale, p, xt, yt, zt, mask) =
+    _gsc_field_range!(Ex, Ey, Ez, B, scale, p, xt, yt, zt, mask, eachindex(xt))
+
+function _gsc_field!(Ex, Ey, Ez, B, scale, sc, xt, yt, zt, mask)
+    isempty(xt) && return nothing
     backend = get_backend(xt)
     if backend isa CPU
-        _gsc_field_cpu!(Ex, Ey, Ez, sc.params, xt, yt, zt, mask)
+        _gsc_field_cpu!(Ex, Ey, Ez, B, scale, sc.params, xt, yt, zt, mask)
     else
-        _gsc_field_kernel!(backend)(Ex, Ey, Ez, sc.params, xt, yt, zt, mask; ndrange=length(xt))
+        _gsc_field_kernel!(backend)(Ex, Ey, Ez, B, scale, sc.params,
+                                      xt, yt, zt, mask; ndrange=length(xt))
     end
+    return nothing
+end
+
+function field!(Ex, Ey, Ez, sc::GaussianSC, x, y, z; mask=nothing)
+    _gsc_field!(Ex, Ey, Ez, nothing, nothing, sc, x, y, z, mask)
     return Ex, Ey, Ez
+end
+
+function field!(Ex, Ey, Ez, Bx, By, Bz, sc::GaussianSC{T}, x, y, z, beta; mask=nothing) where T
+    scale = T(beta) / T(C_LIGHT)
+    _gsc_field!(Ex, Ey, Ez, (Bx, By, Bz), scale, sc, x, y, z, mask)
+    return Ex, Ey, Ez, Bx, By, Bz
 end

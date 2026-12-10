@@ -7,44 +7,28 @@ direction. `charge` contains signed macroparticle charges in coulombs. The requi
 positional argument `gamma` must be finite and >= 1; pass `1` for stationary calculations.
 Optional `mask` is a Boolean vector: true includes an entry, false skips it
 before its coordinates or charge are read. Returns `nothing`.
+
+Callers supply matching one-based vectors on the solver backend, using the
+solver precision for coordinates, charges and fields. Supply finite active
+inputs, at least one active source and valid geometry for the chosen model.
+These preconditions are assumed on every call.
 """
 function solve! end
 
 """
-    field!(Ex, Ey, Ez, solver, xt, yt, zt; mask=nothing)
+    field!(Ex, Ey, Ez, solver, x, y, z; mask=nothing)
+    field!(Ex, Ey, Ez, Bx, By, Bz, solver, x, y, z, beta; mask=nothing)
 
-Evaluate the last successfully prepared field, overwriting and returning
-`(Ex, Ey, Ez)` in V/m. Inactive evaluation points receive zero without reading
-their coordinates.
-Active evaluation points must be finite and inside the solver's closed bounds.
+Every solver must implement both overloads. After `solve!`, use either form
+to evaluate the prepared field. Both overwrite and return the supplied output
+vectors in argument order. The first three contain the same electric field
+in V/m for either call.
+
+The six-output form also writes B in tesla. Supply signed longitudinal
+`beta = v_z/c` in the solver frame, consistent with the Lorentz factor used
+to prepare the field.
+
+Both forms zero every output at inactive points without reading their
+coordinates. Active points must be finite and within the solver's domain.
 """
 function field! end
-
-@inline _is_included(::Nothing, i) = true
-@inline _is_included(mask, i) = @inbounds mask[i]
-
-function _check_arrays(owner, arrays::Tuple, mask)
-    backend = get_backend(owner)
-    for a in arrays
-        a isa AbstractVector || throw(ArgumentError("expected a vector"))
-        axes(a) == axes(first(arrays)) || throw(DimensionMismatch("array axes must match"))
-        eltype(a) === eltype(owner) || throw(ArgumentError("array precision must match the solver"))
-        typeof(get_backend(a)) === typeof(backend) || throw(ArgumentError("array backend must match the solver"))
-    end
-    if mask !== nothing
-        mask isa AbstractVector{Bool} || throw(ArgumentError("mask must be a Boolean vector"))
-        axes(mask) == axes(first(arrays)) || throw(DimensionMismatch("mask axes must match"))
-        # KernelAbstractions handles ordinary views, but has no BitArray backend.
-        mask_backend = mask isa BitArray || parent(mask) isa BitArray ? CPU() : get_backend(mask)
-        typeof(mask_backend) === typeof(backend) || throw(ArgumentError("mask backend must match the solver"))
-    end
-    return nothing
-end
-
-function _gamma(::Type{T}, gamma) where T
-    gamma isa Real && isfinite(gamma) && gamma >= 1 ||
-        throw(ArgumentError("gamma must be finite and >= 1"))
-    g = T(gamma)
-    isfinite(g) || throw(ArgumentError("gamma is not representable in $T"))
-    return g
-end

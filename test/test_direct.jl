@@ -51,7 +51,7 @@ function run_direct_tests()
             @test Ey == 0 && Ez == 0
             @test all(iszero, direct_sc_field(sc.params, sc.xs, sc.ys, sc.zs, sc.qs, 0.0, 0.0, 0.0))
 
-            scs = DirectSC(; soft = 1e-3)
+            scs = DirectSC(; softening_length = 1e-3)
             solve!(scs, [0.0], [0.0], [0.0], [1e-12], 1)
             Es = direct_sc_field(scs.params, scs.xs, scs.ys, scs.zs, scs.qs, 2e-3, 0.0, 0.0)
             @test Es[1] ≈ DIRECT_K * 1e-12 * 2e-3 / ((2e-3)^2 + (1e-3)^2)^1.5 rtol = 1e-12
@@ -99,13 +99,7 @@ function run_direct_tests()
         end
 
         @testset "errors" begin
-            @test_throws ArgumentError DirectSC(; soft = -1)
-            sc3 = DirectSC()
-            e = zeros(3)
-            @test_throws ArgumentError field!(e, copy(e), copy(e), sc3, e, e, e)
-            @test_throws ArgumentError solve!(sc3, xs, ys, zs, q, 0.5)
-            @test_throws ArgumentError solve!(sc3, xs, ys, zs, q, 1; mask = falses(n))
-            @test_throws DimensionMismatch solve!(sc3, xs, ys, zs[1:end-1], q, 1)
+            @test_throws ArgumentError DirectSC(; softening_length = -1)
         end
     end
 end

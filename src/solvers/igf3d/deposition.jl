@@ -170,7 +170,7 @@ function _deposit_chunk_count(nparticles, ncells, element_bytes, nthreads)
     return max(1, min(nthreads, memory_chunks, parallel_chunks, max(small_batch, large_batch)))
 end
 
-function _get_deposit_workspace!(mesh::FFTIGF{T}, nchunks) where {T}
+function _get_deposit_workspace!(mesh::IGF3D{T}, nchunks) where {T}
     scratch = mesh._deposit_workspace
     if scratch === nothing || length(scratch) < nchunks || size(first(scratch)) != size(mesh.rho)
         scratch = [Array{T,3}(undef, size(mesh.rho)) for _ in 1:nchunks]
@@ -213,7 +213,7 @@ end
 
 function deposit_cpu!(mesh, particles_x, particles_y, particles_z, particles_q, mask)
     # Retain the serial generic-array path; private scratch is ordinary dense
-    # CPU storage, as are the normal FFTIGF CPU arrays.
+    # CPU storage, as are the normal IGF3D CPU arrays.
     nchunks = mesh.rho isa Array && isbitstype(eltype(mesh.rho)) ? _deposit_chunk_count(length(particles_x),
         length(mesh.rho), sizeof(eltype(mesh.rho)), Threads.nthreads()) : 1
     if nchunks == 1

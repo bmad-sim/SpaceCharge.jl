@@ -3,7 +3,7 @@ using Test, SpaceCharge
 function run_deposition_tests()
     @testset "CIC stages, faces and masks" begin
         for T in (Float32,Float64)
-            sc = FFTIGF((3,3,3);T,fft_flags=FFTW.ESTIMATE)
+            sc = IGF3D(; grid_size=(3,3,3), T,fft_flags=FFTW.ESTIMATE)
             x = T[0,0.25,1,NaN]; q = T[1,-2,3,NaN]; mask=Bool[1,1,1,0]
             bounds=((0,0,0),(1,1,1))
             solve!(sc,x,x,x,q,1;mask=mask,bounds)
@@ -22,8 +22,6 @@ function run_deposition_tests()
             @test sc.rho == expected
             # Empty additions have the same expected deposited density.
             for (a,m) in ((T[],nothing),(T[NaN],Bool[0]))
-                @test_throws ArgumentError solve!(sc,a,a,a,a,1;mask=m,bounds)
-                @test_throws ArgumentError deposit!(sc,a,a,a,a;mask=m)
                 @test deposit!(sc,a,a,a,a;mask=m,clear=false) === sc
                 @test sc.rho == expected
             end
