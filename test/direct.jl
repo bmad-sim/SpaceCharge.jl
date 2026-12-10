@@ -13,8 +13,13 @@ function direct_fields(backend, T)
             solve!(sc, particles..., gamma)
             e = electric_field(sc, points)
             expected = [coulomb_field(sources, p, gamma; softening=radius) for p in zip(probes...)]
+            rtol = T === Float32 ? 2e-5 : 1e-11
             for d in 1:3
-                @test e[d] ≈ getindex.(expected, d) rtol=(T === Float32 ? 2e-5 : 1e-11)
+                ref = getindex.(expected, d)
+                # Signed contributions can cancel. Allow summation roundoff at
+                # the component's field scale even where the net field is small.
+                atol = sqrt(n) * eps(T) * maximum(abs, ref)
+                @test allclose(e[d], ref; rtol, atol)
             end
         end
     end

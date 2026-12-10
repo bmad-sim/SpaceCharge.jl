@@ -1,5 +1,13 @@
 const COULOMB_K = inv(4pi * EPS_0 * E_CHARGE)
 
+# Like ImpactX examples/expanding/analysis_expanding.py: compare each value
+# to its reference, with a relative allowance plus an absolute floor in the
+# observable's own units. At a single physical probe we also compare the norm
+# of the vector error to the analytical magnitude, so symmetry-zero components
+# share the physical accuracy budget of that probe.
+allclose(actual, reference; rtol, atol) =
+    all(abs.(actual .- reference) .<= atol .+ rtol .* abs.(reference))
+
 function on_backend(backend, a)
     copyto!(KernelAbstractions.allocate(backend, eltype(a), size(a)), a)
 end

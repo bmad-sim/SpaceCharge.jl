@@ -60,7 +60,12 @@ function igf_fields(backend, T)
             field = electric_field(sc, xyz)
             reference = [integrated_field(p, nodes, q, spacing, gamma) for p in nodes]
             for d in 1:3
-                @test field[d] ≈ weight .* vec(getindex.(reference, d)) rtol=(T === Float32 ? 3e-4 : 2e-10)
+                ref = weight .* vec(getindex.(reference, d))
+                # The eight-corner integral subtracts nearly equal terms. Use
+                # the reference's component RMS as the scale for cancellation.
+                rtol = T === Float32 ? 3e-4 : 2e-10
+                atol = rtol * norm(ref) / sqrt(length(ref))
+                @test allclose(field[d], ref; rtol, atol)
             end
         end
     end
@@ -77,7 +82,7 @@ function igf_fields(backend, T)
             e = electric_field(sc, points)
             for (i, probe) in enumerate(probes)
                 expected = collect(coulomb_field(source, probe, 1.))
-                @test collect(getindex.(e, i)) ≈ expected rtol=tol
+                @test norm(collect(getindex.(e, i)) - expected) <= tol * norm(expected)
             end
         end
     end
@@ -100,16 +105,21 @@ function igf_fields(backend, T)
             dx, dy, _ = real_e - image_e
             (E=real_e + image_e, B=(beta/C_LIGHT) .* [-dy, dx, 0.])
         end
+        # Compare 3-vectors at each probe. The norm of the analytical field
+        # sets the absolute budget for tangential E at the plane (exactly zero
+        # in the continuum). The 2.5% allowance is for a finite cell and the
+        # boundary derivative at this spacing, about 1/16 of the image distance.
         for (i, ref) in enumerate(reference)
-            @test collect(getindex.(e, i)) ≈ ref.E rtol=.025
+            @test norm(collect(getindex.(e, i)) - ref.E) <= .025 * norm(ref.E)
         end
         for direction in (-1, 1)
             eb = ntuple(_ -> similar(points[1]), 6)
             field!(eb..., sc, points..., direction * beta)
             fields = Array.(eb)
-            @test all(isapprox.(fields[1:3], e))
+            atol = 16eps(T) * maximum(ref -> norm(ref.E), reference)
+            @test all(allclose.(fields[1:3], e; rtol=16eps(T), atol))
             for (i, ref) in enumerate(reference)
-                @test collect(getindex.(fields[4:6], i)) ≈ direction .* ref.B rtol=.025
+                @test norm(collect(getindex.(fields[4:6], i)) - direction .* ref.B) <= .025 * norm(ref.B)
             end
         end
     end

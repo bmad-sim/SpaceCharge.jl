@@ -22,10 +22,13 @@ function gaussian_fields(backend, T)
         sc = GaussianSC(; T, backend)
         solve!(sc, particles..., 10)
         ex, ey, ez = electric_field(sc, place.(probes))
-        tol = T === Float32 ? 2e-5 : 1e-11
-        @test ex ≈ first.(expected) rtol=tol
-        @test ey ≈ last.(expected) rtol=tol
-        @test all(iszero, ez)
+        rtol = T === Float32 ? 2e-5 : 1e-11
+        # The model has zero Ez, and some probes lie on a symmetry axis.
+        # Fit and rotation roundoff scale with the transverse field in V/m.
+        atol = 16eps(T) * maximum(p -> maximum(abs, p), expected)
+        @test allclose(ex, first.(expected); rtol, atol)
+        @test allclose(ey, last.(expected); rtol, atol)
+        @test maximum(abs, ez) <= atol
     end
 
     @testset "Tilted elliptical bunch" begin
@@ -64,8 +67,10 @@ function gaussian_fields(backend, T)
                          fill(zp, length(offsets))))
         ex, ey, ez = electric_field(sc, points)
         for i in eachindex(expected)
-            @test [ex[i], ey[i]] ≈ expected[i] rtol=2e-3
+            # The near-axis linearization and far line-charge limit omit terms
+            # of relative size O(0.02^2) and O((sigma/R)^2), respectively.
+            @test norm([ex[i], ey[i]] - expected[i]) <= 2e-3 * norm(expected[i])
         end
-        @test all(iszero, ez)
+        @test maximum(abs, ez) <= 16eps(T) * maximum(norm, expected)
     end
 end

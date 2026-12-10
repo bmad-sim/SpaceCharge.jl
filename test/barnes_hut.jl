@@ -10,7 +10,10 @@ function barnes_hut_fields(backend, T)
         for (i, p) in enumerate(probes)
             # Particle sampling and the near-field approximation limit accuracy.
             tol = maximum(abs, p) == 1.5e-3 ? 0.10 : 0.05
-            @test collect(getindex.(e, i)) ≈ collect(spherical_field(p)) rtol=tol
+            # The radial reference sets the absolute budget in the two
+            # transverse-to-radius components that vanish by symmetry.
+            ref = collect(spherical_field(p))
+            @test norm(collect(getindex.(e, i)) - ref) <= tol * norm(ref)
         end
     end
 
@@ -19,8 +22,8 @@ function barnes_hut_fields(backend, T)
         n = 3000
         gamma = 2.
         xyz = map(s -> s .* randn(rng, n), (1e-3, 0.6e-3, 2e-3))
-        # Work in lab coordinates; the original cluster is spherical in scale
-        # in its rest frame. Corner particles keep all probes inside the domain.
+        # Keep the original rest-frame cluster dimensions after the boost.
+        # Corner particles keep all probes inside the domain.
         xyz[3] ./= gamma
         corners = [(sx*.012, sy*.009, sz*.015/gamma) for sx in (-1,1)
                    for sy in (-1,1) for sz in (-1,1)]

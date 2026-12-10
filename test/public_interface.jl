@@ -17,6 +17,11 @@ function public_interface(backend, T)
         strided(a) = view(on_backend(backend, repeat(a; inner=2)), 1:2:2length(a))
         @test solve!(sc, strided.(xyz)..., strided(q), gamma) === nothing
         reference = electric_field(sc, strided.(probes))
+        # The second solve doubles the field scale. Allow roundoff in near-zero
+        # components separately in V/m and tesla.
+        field_scale = 2 * maximum(a -> maximum(abs, a), reference)
+        e_atol = 32eps(T) * field_scale
+        b_atol = abs(beta/C_LIGHT) * e_atol
 
         # Reprepare the same solver with reversed and doubled charge. Include
         # one inactive source. It must have no influence on the frozen field.
@@ -32,17 +37,17 @@ function public_interface(backend, T)
         observed = Array.(e)
         active = Array(mask)
         for d in 1:3
-            @test observed[d][active] ≈ -2reference[d] rtol=tol
+            @test allclose(observed[d][active], -2reference[d]; rtol=tol, atol=e_atol)
             @test iszero(observed[d][4])
         end
         for v in (beta, -beta)
             eb = outputs(6)
             @test field!(eb..., sc, points..., v; mask) === eb
             ex, ey, ez, bx, by, bz = Array.(eb)
-            @test all(isapprox.((ex, ey, ez), observed; rtol=tol))
-            @test bx ≈ -(v/C_LIGHT) .* ey rtol=tol
-            @test by ≈ (v/C_LIGHT) .* ex rtol=tol
-            @test all(iszero, bz)
+            @test all(allclose.((ex, ey, ez), observed; rtol=tol, atol=e_atol))
+            @test allclose(bx, -(v/C_LIGHT) .* ey; rtol=tol, atol=b_atol)
+            @test allclose(by, (v/C_LIGHT) .* ex; rtol=tol, atol=b_atol)
+            @test maximum(abs, bz) <= b_atol
             @test all(a -> iszero(a[4]), (ex, ey, ez, bx, by, bz))
         end
 
@@ -51,7 +56,7 @@ function public_interface(backend, T)
         strided_outputs = ntuple(_ -> strided(fill(T(NaN), length(subset[1]))), 3)
         @test field!(strided_outputs..., sc, subset...) === strided_outputs
         for d in 1:3
-            @test Array(strided_outputs[d]) ≈ -2reference[d][end:-2:1] rtol=tol
+            @test allclose(Array(strided_outputs[d]), -2reference[d][end:-2:1]; rtol=tol, atol=e_atol)
         end
 
         empty_points = map(a -> similar(a, 0), points)
