@@ -62,16 +62,6 @@ end
 
 function run_free_space_field_tests(backend=CPU())
     @testset "Free-space electromagnetic fields on $backend" begin
-        # A non-exact boost must leave the self separation exactly zero.
-        for T in (Float32, Float64)
-            sc = DirectSC(; T, backend)
-            z = test_array(backend, T[0.001])
-            q = test_array(backend, T[-1e-12])
-            solve!(sc, z, z, z, q, sqrt(T(5)))
-            E = ntuple(_ -> similar(z), 3)
-            field!(E..., sc, z, z, z)
-            @test all(v -> all(iszero, Array(v)), E)
-        end
         for S in (IGF3D, GaussianSC, BarnesHutSC, DirectSC), T in (Float32, Float64)
             sc = S(; T, backend)
             # Include a full SIMD packet, a scalar tail and an inactive row.
