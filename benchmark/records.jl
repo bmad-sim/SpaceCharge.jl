@@ -8,8 +8,14 @@ function run_metadata(gpu)
     machine = (; name=gethostname(), os=string(Sys.KERNEL), arch=string(Sys.ARCH),
                cpu=first(Sys.cpu_info()).model, logical_cpus=Sys.CPU_THREADS,
                threads=Threads.nthreads(), fft_threads=FFTW.get_num_threads())
+    if Sys.islinux() && isfile("/proc/self/status")
+        allowed = match(r"(?m)^Cpus_allowed_list:[ \t]*(\S+)", read("/proc/self/status", String))
+        if !isnothing(allowed)
+            machine = (; machine..., cpu_allowed_list=String(allowed.captures[1]))
+        end
+    end
     packages = Dict(string(nameof(m)) => string(pkgversion(m))
-                    for m in (SpaceCharge, KernelAbstractions, FFTW, CUDA, BenchmarkTools, JSON))
+                    for m in (SpaceCharge, KernelAbstractions, FFTW, CUDA, BenchmarkTools, JSON, SIMD))
     software = (; julia=string(VERSION), packages, fft_provider=string(FFTW.get_provider()))
     if gpu
         dev = CUDA.device()
