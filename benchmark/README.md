@@ -17,7 +17,7 @@ julia --startup-file=no --threads=1 --project=benchmark benchmark/run.jl --suite
 julia --startup-file=no --threads=1 --project=benchmark benchmark/run.jl --suite /path/to/suite.jl --solver IGF3D --case CASE --configuration CONFIG --backend cuda --precision Float32 --samples 5 --out /path/to/results
 ```
 
-The default is CPU, Float64 and ten samples. The solver, case, configuration,
+The default is CPU, Float64 and five samples. The solver, case, configuration,
 backend and precision selectors each accept comma-separated names. Use
 `--backend cpu,cuda` to measure both in the same record. Unsupported names,
 empty intersections and an explicitly requested unavailable CUDA device are

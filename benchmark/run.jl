@@ -11,7 +11,7 @@ Usage: julia --startup-file=no --project=benchmark benchmark/run.jl [options]
   --configuration NAMES  Comma-separated configuration names
   --backend cpu,cuda     Selected backends (default: cpu)
   --precision Float64    Float32, Float64 or both comma-separated (default: Float64)
-  --samples N            Timed solve! + field! repetitions per measurement (default: 10)
+  --samples N            Timed solve! + field! repetitions per measurement (default: 5)
   --out DIRECTORY        Destination for one new JSON file (default: Julia depot scratch)
 With no selectors, run all case/configuration pairs declared by the suite.
 """
@@ -19,7 +19,7 @@ With no selectors, run all case/configuration pairs declared by the suite.
 function parse_cli(args)
     defaults = Dict("suite" => joinpath(@__DIR__, "suite.jl"),
                     "solver" => "", "case" => "", "configuration" => "",
-                    "backend" => "cpu", "precision" => "Float64", "samples" => "10",
+                    "backend" => "cpu", "precision" => "Float64", "samples" => "5",
                     "out" => joinpath(first(DEPOT_PATH), "scratchspaces", "spacecharge-benchmarks"))
     iseven(length(args)) || error("Each option needs a value. See --help.")
     for i in 1:2:length(args)
