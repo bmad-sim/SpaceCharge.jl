@@ -70,6 +70,68 @@ End-to-end timing includes bounds fitting. Diagnostics are independent trials.
 When selecting several solvers and measurements, IGF diagnostics apply only to
 IGF configurations.
 
+## Reproducible selections
+
+Use these selectors with the same runner and JSON format. In the examples below,
+`N` is the Julia and FFTW thread count and `CPU_LIST` contains the pinned Linux
+CPU IDs for the compute-node task. Set `BACKEND=cpu` or `BACKEND=cuda` and
+allocate the reference resources described below. Use `N=1` for a GPU run.
+
+```sh
+RESULTS="$SCRATCH/spacecharge-benchmarks"
+bench() {
+    taskset -c "$CPU_LIST" julia --startup-file=no --threads="$N" --project=benchmark \
+        benchmark/run.jl --fft-threads "$N" --backend "$BACKEND" "$@"
+}
+```
+
+### Version history
+
+Use Float64 and five repetitions. Track IGF's two field methods on the same
+64-cells-per-axis mesh, Barnes–Hut's default tree and the Gaussian fit at 1M.
+Track the pairwise solver at 10k. These five measurements per resource profile
+are the candidates for public historical line plots. Compare each solver and
+configuration to itself across source commits with the same case, suite
+definition, hardware, affinity, threads and precision.
+
+```sh
+bench --case gaussian-1m --configuration direct-64,potential-fd-64,depth3-order2,fit --precision Float64 --out "$RESULTS/history"
+bench --case gaussian-10k --configuration pairwise --precision Float64 --out "$RESULTS/history"
+```
+
+### Cross-solver comparison
+
+Run the four solvers on the same 10k source particles and evaluation points.
+Keep backend, precision and thread layout fixed. This compares the cost of
+evaluating different models on one input. Keep these records in the analysis
+directory.
+
+```sh
+bench --case gaussian-10k --configuration potential-fd-64,depth3-order2,fit,pairwise --precision Float64 --out "$RESULTS/comparison"
+```
+
+### Scaling
+
+Hold the other dimensions fixed for each question. These are optional analysis
+runs. Change the particle count with a fixed IGF mesh, or change the mesh size
+at 1M with a fixed field method:
+
+```sh
+bench --case gaussian-1k,gaussian-10k,gaussian-100k,gaussian-1m,gaussian-10m --configuration potential-fd-64 --precision Float64 --out "$RESULTS/scaling"
+bench --case gaussian-1m --configuration potential-fd-32,potential-fd-64,potential-fd-128 --precision Float64 --out "$RESULTS/scaling"
+```
+
+For CPU thread scaling, choose `BACKEND=cpu` and repeat this command for each
+of 1, 2, 4, 8, 16, 32 and 64 cores. Set `N` and the matching `CPU_LIST` before
+each invocation. The other canonical configurations need no thread sweep.
+
+```sh
+bench --case gaussian-1m --configuration potential-fd-64 --precision Float64 --out "$RESULTS/scaling"
+```
+
+Submit only the two history selections for separate review and acceptance. Keep
+comparison and scaling records in private scratch.
+
 ## Suite definitions
 
 A suite is a trusted Julia file whose last expression returns a named tuple
