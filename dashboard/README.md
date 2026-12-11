@@ -48,7 +48,9 @@ Use clean source and suite checkouts and the reviewed suite under `benchmark/`. 
 
 ## Building the combined Pages site
 
-The manual for the reviewed `dev` API is served at the [site root](https://bmad-sim.github.io/SpaceCharge.jl/) and the [benchmark dashboard](https://bmad-sim.github.io/SpaceCharge.jl/benchmarks/) at `/benchmarks/` within that site. One Pages artifact contains both. Code PRs and pushes to `main` validate the combined build. Record PRs validate the proposed archive with the reviewed `dev` builder. Pushes to `dev` or `benchmarks` rebuild and publish from the current reviewed `dev` and accepted `benchmarks` tips. The root tracks one manual. Release tags do not create separate documentation versions.
+One Pages artifact contains the [development manual](https://bmad-sim.github.io/SpaceCharge.jl/dev/), the stable manual when available, and the [benchmark dashboard](https://bmad-sim.github.io/SpaceCharge.jl/benchmarks/). The [site root](https://bmad-sim.github.io/SpaceCharge.jl/) redirects to `stable/` when configured and to `dev/` otherwise. The dashboard stays at `benchmarks/` for both versions.
+
+Pushes to `dev` and `benchmarks` both run the [site builder](../docs/make.jl) from `dev` against the accepted records. PRs validate the combined build without deploying. Record PRs use the proposed archive and the reviewed builder.
 
 To reproduce the combined site from the code checkout, place a full checkout of `benchmarks` at `../spacecharge-benchmarks` and run:
 
@@ -60,6 +62,16 @@ python -m http.server 8000 --bind 127.0.0.1 --directory docs/build
 ```
 
 Open the manual at `http://127.0.0.1:8000/` and the dashboard at `http://127.0.0.1:8000/benchmarks/`.
+
+## Selecting the stable manual
+
+Leave `STABLE_TAG = nothing` until SpaceCharge 2.0.0 is registered. The `v1.3.0` tag has no manual. Tagging a release alone does not change the site.
+
+1. Verify that the registered release tag contains this versioned builder and that its `Project.toml` version matches the tag.
+2. Open a PR against `dev` that sets `const STABLE_TAG = "v2.0.0"` in [docs/make.jl](../docs/make.jl). For subsequent releases, update that one tag.
+3. Run the combined build above. Check that the root opens `stable/`, the picker switches between `stable/` and `dev/`, and `benchmarks/` loads. Merging the reviewed change publishes the selected release.
+
+Each build checks out the selected tag in a temporary directory and builds its own manual with its own package. A missing or mismatched tag fails the build.
 
 ## Synchronizing the records branch
 
@@ -74,4 +86,4 @@ git push -u origin HEAD
 gh pr create --base benchmarks
 ```
 
-For the initial switch to the combined site, merge the workflow sync before enabling deployments from the two publishing branches. Until the copy is updated, an accepted record still invokes the old dashboard-only publisher. Keep **Benchmark history / build** as the record PR check. The `github-pages` environment must permit `dev` and `benchmarks` for publication. The build and archive checks run independently of deployment approval.
+Changes confined to the site builder or release selection need no workflow sync. Keep **Benchmark history / build** as the record PR check. The `github-pages` environment must permit `dev` and `benchmarks` for publication. The build and archive checks run independently of deployment approval.
