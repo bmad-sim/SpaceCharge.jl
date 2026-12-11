@@ -88,22 +88,23 @@ bench() {
 }
 ```
 
-### Version history
+### Proposed version-history selections
 
 Set `N=1` for both public Perlmutter profiles. Use `BACKEND=cpu` on one EPYC
 7763 core or `BACKEND=cuda` on one A100 40 GB with one pinned host core.
 Run the same physical case for each solver on both profiles and record
 Float32 and Float64 as separate series on the same CPU/GPU comparison plots.
 
-| Solver | Fixed history case | Configuration |
+| Solver | Candidate particle count | Configuration |
 | --- | --- | --- |
 | IGF3D | 10M | Both field methods on a 64-cells-per-axis mesh |
 | GaussianSC | 10M | Gaussian fit |
 | BarnesHutSC | 1M | Depth 3, order 2 |
 | DirectSC | 10k | Unsoftened pairwise sum |
 
-Only these five configurations in both precisions qualify for public history.
-Each row contains five raw end-to-end timings. Compare the same case, settings,
+These particle counts are provisional pending review of Perlmutter scaling
+measurements. Once accepted, each public row will contain five raw end-to-end
+timings. Compare the same case, settings,
 hardware, affinity and precision across source commits.
 
 ```sh
@@ -142,7 +143,8 @@ each invocation. The other canonical configurations need no thread sweep.
 bench --case gaussian-1m --configuration potential-fd-64 --precision Float64 --out "$RESULTS/scaling"
 ```
 
-Submit only the fixed official end-to-end history records to `bench-history` for
+After the reference counts are accepted, submit only the fixed official
+end-to-end history records to `bench-history` for
 separate review and acceptance. Keep IGF diagnostics, cross-solver comparisons
 and scaling results in private scratch.
 
