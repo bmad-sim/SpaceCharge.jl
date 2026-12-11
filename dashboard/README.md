@@ -21,9 +21,9 @@ For each solver the dashboard selects the most recently introduced suite, then s
 
 ## Which runs belong here?
 
-Use the **Fixed version-history suite** command in the [benchmark runner guide](../benchmark/README.md). Copy records only from that run's history output directory. A grouped run can hold several solvers and configurations; the page displays one solver and case at a time. The standardized cross-solver comparison and scaling commands write to separate local directories. Keep those records in private scratch, along with development and smoke runs.
+Use the **Fixed version-history suite** command in the [benchmark runner guide](../benchmark/README.md). A run can select any subset of the fixed suite. For example, one `IGF3D` configuration in `Float32` on the reference GPU qualifies if it uses the prescribed case and records all five `end_to_end` samples. Submit the runner's original grouped JSON from that run's history output directory. The standardized cross-solver comparison and scaling commands write to separate local directories. Keep those records in private scratch, along with development and smoke runs.
 
-Official CPU history uses one pinned AMD EPYC 7763 core on a Perlmutter CPU node. GPU history uses one visible NVIDIA A100 40 GB and one pinned host core on a Perlmutter GPU node. Both use one Julia thread and one FFTW thread. Submit CPU and GPU records separately. The history build checks the resource profile and the five named configurations in the runner guide, in Float32 or Float64 with five samples each. Reviewers verify the job allocation, binding and suite. Keep multithreading studies and IGF stage diagnostics in local analysis. The local build labels its output as a private preview and allows other machines. [Perlmutter architecture](https://docs.nersc.gov/systems/perlmutter/architecture/)
+Official CPU history uses one pinned AMD EPYC 7763 core on a Perlmutter CPU node. GPU history uses one visible NVIDIA A100 40 GB and one pinned host core on a Perlmutter GPU node. Both use one Julia thread and one FFTW thread. Submit CPU and GPU records separately. The history build checks the resource profile and each submitted measurement's configuration, precision, and five samples. Reviewers verify the job allocation, binding and suite. Keep multithreading studies and IGF stage diagnostics in local analysis. The local build labels its output as a private preview and allows other machines. [Perlmutter architecture](https://docs.nersc.gov/systems/perlmutter/architecture/)
 
 ## Submit a run
 
@@ -46,24 +46,32 @@ Use clean source and suite checkouts and the reviewed suite under `benchmark/`. 
 2. In the PR, identify the source change, suite, NERSC job ID, allocation and binding command, and configurations tested. Link the history PR from the related code PR when applicable. A reviewer checks the raw metadata, accepted suite and timing conditions. Submit a fresh run with its original UUID for a repeat measurement.
 3. The PR build rejects changes or deletions to previously accepted run files and checks that the full archive builds. Merging the reviewed PR pushes to `benchmarks`, rebuilds the complete dataset and publishes it to Pages.
 
-## One-time maintainer setup
+## Building the combined Pages site
 
-The renderer lives in `dashboard/` on `dev` and follows the package into `main`. The `benchmarks` branch tracks `runs/run-<uuid>.json` and one workflow file. Its PR builds use the proposed merge commit for records and a separate checkout of reviewed `dev` for the builder and browser assets.
+The manual for the reviewed `dev` API is served at the [site root](https://bmad-sim.github.io/SpaceCharge.jl/) and the [benchmark dashboard](https://bmad-sim.github.io/SpaceCharge.jl/benchmarks/) at `/benchmarks/` within that site. One Pages artifact contains both. Code PRs and pushes to `main` validate the combined build. Record PRs validate the proposed archive with the reviewed `dev` builder. Pushes to `dev` or `benchmarks` rebuild and publish from the current reviewed `dev` and accepted `benchmarks` tips. The root tracks one manual. Release tags do not create separate documentation versions.
 
-When ready to publish, select **GitHub Actions** in **Settings → Pages** and allow deployments from `benchmarks` in the `github-pages` environment. After this workflow has merged into `dev`, create the new data branch once in a fresh worktree. Its initial commit contains only the workflow. The first submission adds `runs/`.
+To reproduce the combined site from the code checkout, place a full checkout of `benchmarks` at `../spacecharge-benchmarks` and run:
 
 ```sh
-git fetch origin
-git worktree add --detach ../spacecharge-benchmarks origin/dev
-cd ../spacecharge-benchmarks
-git switch --orphan benchmarks
-git restore --source=origin/dev --staged --worktree -- .github/workflows/benchmarks.yml
-git commit -m "Initialize benchmark records branch"
-git push -u origin benchmarks
+julia --project=docs -e 'using Pkg; Pkg.develop(path="."); Pkg.instantiate()'
+julia --project=docs docs/make.jl
+python -I dashboard/build.py --perlmutter --git-order ../spacecharge-benchmarks/runs docs/build/benchmarks
+python -m http.server 8000 --bind 127.0.0.1 --directory docs/build
 ```
 
-Require reviewed PRs and the **Benchmark history / build** check for `benchmarks`. Record PRs add files under `runs/`. Reserve workflow-file changes for maintainer review. GitHub evaluates a PR workflow from the proposed merge commit, so a change to the workflow changes the check itself. GitHub takes the push workflow from the accepted commit, so the workflow must be present on the data branch. [Workflow triggers](https://docs.github.com/en/actions/concepts/workflows-and-actions/workflows#workflow-triggers)
+Open the manual at `http://127.0.0.1:8000/` and the dashboard at `http://127.0.0.1:8000/benchmarks/`.
 
-## Rebuild after a renderer change
+## Synchronizing the records branch
 
-Every accepted data push picks up the latest reviewed `dev` renderer. To rebuild the current records sooner, run `gh workflow run benchmarks.yml --ref benchmarks` once the workflow is also present on the default branch (`main`). Before then, **Re-run all jobs** on the push run for the **current** `benchmarks` tip, if it is within GitHub's 30-day rerun window. Both routes read the renderer from `dev` again. Only changes to the workflow file itself need to be copied to the data branch. [Manual runs](https://docs.github.com/actions/managing-workflow-runs/manually-running-a-workflow) · [Re-running workflows](https://docs.github.com/en/actions/how-tos/manage-workflow-runs/re-run-workflows-and-jobs)
+The orphan `benchmarks` branch keeps its records and one workflow file. After a change to [the Pages workflow](../.github/workflows/benchmarks.yml) merges into `dev`, copy the reviewed file in a separate PR based on the latest `origin/benchmarks`. In that submission checkout:
+
+```sh
+git fetch origin dev
+git restore --source=FETCH_HEAD -- .github/workflows/benchmarks.yml
+git add .github/workflows/benchmarks.yml
+git commit -m "Sync the reviewed Pages workflow"
+git push -u origin HEAD
+gh pr create --base benchmarks
+```
+
+For the initial switch to the combined site, merge the workflow sync before enabling deployments from the two publishing branches. Until the copy is updated, an accepted record still invokes the old dashboard-only publisher. Keep **Benchmark history / build** as the record PR check. The `github-pages` environment must permit `dev` and `benchmarks` for publication. The build and archive checks run independently of deployment approval.
