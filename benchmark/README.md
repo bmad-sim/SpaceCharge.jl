@@ -51,8 +51,8 @@ methods also vary mesh resolution at fixed particle count, with fitted bounds
 in free space and Green caching disabled. Barnes–Hut varies either depth or
 multipole order at 100k, holding `max_roots=64` and `softening_fraction=0.5`
 fixed. GaussianSC uses its public fit. The optional 10M point extends particle
-scaling for IGF, Barnes–Hut and GaussianSC. Use an A100 or a full socket for the
-10M tree run. Routine history uses the 1M tree. Accuracy comparisons require independent
+scaling for IGF, Barnes–Hut and GaussianSC. Use the A100 for a bounded 10M
+tree run. Routine history uses the 1M tree. Accuracy comparisons require independent
 evidence.
 
 ### Optional IGF measurements
@@ -90,14 +90,14 @@ bench() {
 
 Use Float64 and five repetitions. Track IGF's two field methods on the same
 64-cells-per-axis mesh, Barnes–Hut's default tree and the Gaussian fit at 1M.
-Track the pairwise solver at 10k. These five measurements per resource profile
-are the candidates for public historical line plots. Compare each solver and
+Track the pairwise solver at 10k. Only these five end-to-end measurements on each official Perlmutter profile
+are eligible for public historical line plots. Compare each solver and
 configuration to itself across source commits with the same case, suite
 definition, hardware, affinity, threads and precision.
 
 ```sh
-bench --case gaussian-1m --configuration direct-64,potential-fd-64,depth3-order2,fit --precision Float64 --out "$RESULTS/history"
-bench --case gaussian-10k --configuration pairwise --precision Float64 --out "$RESULTS/history"
+bench --case gaussian-1m --configuration direct-64,potential-fd-64,depth3-order2,fit --precision Float64 --measurement end_to_end --out "$RESULTS/history"
+bench --case gaussian-10k --configuration pairwise --precision Float64 --measurement end_to_end --out "$RESULTS/history"
 ```
 
 ### Cross-solver comparison
@@ -130,8 +130,15 @@ each invocation. The other canonical configurations need no thread sweep.
 bench --case gaussian-1m --configuration potential-fd-64 --precision Float64 --out "$RESULTS/scaling"
 ```
 
-Submit only the two history selections for separate review and acceptance. Keep
-comparison and scaling records in private scratch.
+Submit only the two official end-to-end history selections to `bench-history` for
+separate review and acceptance. Keep IGF diagnostics, cross-solver comparisons
+and scaling results in private scratch.
+
+On Perlmutter with Julia 1.11.7 and FFTW.jl 1.10.0, GaussianSC CPU field
+evaluation failed during compilation at 8 and 64 Julia/FFTW threads. Select
+the other history configurations separately on those profiles. Keep the
+GaussianSC series open until its field evaluation succeeds at the specified
+thread count.
 
 ## Suite definitions
 
