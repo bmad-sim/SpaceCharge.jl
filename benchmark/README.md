@@ -98,7 +98,7 @@ julia --startup-file=no --threads=1 --project=benchmark benchmark/run.jl \
 ```
 
 For official history, use the [Perlmutter batch jobs](#perlmutter-batch-jobs).
-Submit only complete records from the two reference profiles to `bench-history`
+Submit only complete records from the two reference profiles to `benchmarks`
 for separate review. Compare matching workloads, device, affinity and precision
 across commits. Plot both precisions as separate series on the same chart.
 
