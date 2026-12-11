@@ -2,32 +2,34 @@ name: Benchmark history
 
 on:
   pull_request:
-    branches: [benchmarks]
+    branches: [dev, main, benchmarks]
   push:
-    branches: [benchmarks]
+    branches: [dev, main, benchmarks]
   workflow_dispatch:
 
 permissions:
   contents: read
 
+# Serialize publications from the two branches that update the same Pages site.
 concurrency:
-  group: benchmarks-${{ github.ref }}
+  group: pages-${{ (github.event_name == 'pull_request' || github.ref == 'refs/heads/main') && github.ref || 'publish' }}
   cancel-in-progress: false
 
 jobs:
   build:
-    if: github.event_name == 'pull_request' || github.ref == 'refs/heads/benchmarks'
+    if: github.event_name == 'pull_request' || contains(fromJSON('["refs/heads/dev","refs/heads/main","refs/heads/benchmarks"]'), github.ref)
     runs-on: ubuntu-latest
     steps:
-      - name: Check out records at the event commit
+      - name: Check out benchmark records
         uses: actions/checkout@v6
         with:
+          ref: ${{ github.base_ref == 'benchmarks' && github.sha || 'refs/heads/benchmarks' }}
           path: history
           fetch-depth: 0
           persist-credentials: false
 
       - name: Check archive changes
-        if: github.event_name == 'pull_request'
+        if: github.base_ref == 'benchmarks'
         working-directory: history
         env:
           BASE: ${{ github.event.pull_request.base.sha }}
@@ -35,26 +37,38 @@ jobs:
           git diff --exit-code --no-renames --diff-filter=a "$BASE" HEAD -- runs/
           git diff --exit-code "$BASE" HEAD -- . ':(exclude)runs' ':(exclude).github/workflows/benchmarks.yml'
 
-      - name: Check out the reviewed renderer
+      # Validate proposed code on code PRs. Record PRs only supply data.
+      # Both publishing branches build the latest reviewed dev manual and renderer.
+      - name: Check out manual and renderer
         uses: actions/checkout@v6
         with:
-          ref: refs/heads/dev
-          path: renderer
+          ref: ${{ ((github.event_name == 'pull_request' && github.base_ref != 'benchmarks') || github.ref == 'refs/heads/main') && github.sha || 'refs/heads/dev' }}
+          path: source
           persist-credentials: false
 
-      - name: Build dashboard
+      - uses: julia-actions/setup-julia@v3
+        with:
+          version: '1.11'
+
+      - name: Build manual
+        working-directory: source
+        run: |
+          julia --project=docs -e 'using Pkg; Pkg.develop(path="."); Pkg.instantiate()'
+          julia --project=docs docs/make.jl
+
+      - name: Build benchmark history in the same site
         run: |
           test ! -L history/runs
           mkdir -p history/runs
-          python3 -I renderer/dashboard/build.py --perlmutter --git-order history/runs _site
+          python3 -I source/dashboard/build.py --perlmutter --git-order history/runs source/docs/build/benchmarks
 
       - uses: actions/upload-pages-artifact@v4
-        if: github.ref == 'refs/heads/benchmarks'
+        if: github.ref == 'refs/heads/dev' || github.ref == 'refs/heads/benchmarks'
         with:
-          path: _site
+          path: source/docs/build
 
   deploy:
-    if: github.ref == 'refs/heads/benchmarks'
+    if: github.ref == 'refs/heads/dev' || github.ref == 'refs/heads/benchmarks'
     needs: build
     runs-on: ubuntu-latest
     permissions:
@@ -64,6 +78,6 @@ jobs:
       name: github-pages
       url: ${{ steps.publish.outputs.page_url }}
     steps:
-      - name: Publish accepted history
+      - name: Publish manual and benchmark history
         id: publish
         uses: actions/deploy-pages@v4

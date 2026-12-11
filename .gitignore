@@ -3,3 +3,4 @@ statprof/
 .cursor/
 .cursorrules
 Manifest.toml
+/docs/build/

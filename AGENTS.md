@@ -1,10 +1,10 @@
 # Working on SpaceCharge.jl
 
-Start with the [README](README.md) and [examples](examples/). The [module](src/SpaceCharge.jl) lists exports, [src/solvers/](src/solvers/) holds the four models, and [ext/](ext/) adds CUDA and SIMD specializations.
+Start with the [manual](docs/src/index.md) and [examples](examples/). The [module](src/SpaceCharge.jl) lists exports, [src/solvers/](src/solvers/) holds the four models, and [ext/](ext/) adds CUDA and SIMD specializations.
 
 ## Design
 
-Use the names, units, and ownership rules in the [public interface](src/interface.jl) and [solver guide](docs/solver-interface.md). Each solver owns the state prepared by `solve!`. Both `field!` overloads evaluate it into caller-owned vectors. Keep model-specific operations on the concrete solver.
+Use the names, units, and ownership rules in the [user interface guide](docs/src/interface.md) and [solver implementation guide](docs/src/implementing.md). Each solver owns the state prepared by `solve!`. Both `field!` overloads evaluate it into caller-owned vectors. Keep model-specific operations on the concrete solver.
 
 Callers establish input preconditions at setup. Avoid repeating those checks or conversions in hot kernels. Preserve the solver's backend and element type, and use one working precision per kernel. Surface invalid options and broken invariants explicitly.
 
@@ -35,9 +35,9 @@ julia --startup-file=no --threads=1 --project=benchmark benchmark/run.jl \
     --solver IGF3D --case gaussian-100k --configuration potential-fd-64
 ```
 
-Keep scaling, cross-solver, threading, and stage diagnostics outside the checkout. Official history runs the [fixed suite](benchmark/history.jl) on Perlmutter using [one pinned EPYC 7763 core](benchmark/perlmutter/history-cpu.sbatch) or [one visible A100 40 GB with a pinned host core](benchmark/perlmutter/history-cuda.sbatch). Both use one Julia and one FFTW thread, both precisions, and five `end_to_end` samples per selection. IGF3D rebuilds Green spectra each solve.
+Keep scaling, cross-solver, threading, and stage diagnostics outside the checkout. Official history runs the [fixed suite](benchmark/history.jl) on Perlmutter using [one pinned EPYC 7763 core](benchmark/perlmutter/history-cpu.sbatch) or [one visible A100 40 GB with a pinned host core](benchmark/perlmutter/history-cuda.sbatch). Both profiles use one Julia and one FFTW thread. An official run may select just the affected configurations and precisions from the fixed suite. Keep the prescribed case and all five `end_to_end` samples for each selection. IGF3D rebuilds Green spectra each solve.
 
-For complete official runs from clean checkouts, [submit the original grouped JSON](dashboard/README.md#submit-a-run) under `runs/` in a separate PR to `benchmarks`. Identify source and suite commits. Use `--label` for an optional annotation.
+For official runs from clean checkouts, [submit the original grouped JSON](dashboard/README.md#submit-a-run) under `runs/` in a separate PR to `benchmarks`. Identify source and suite commits. Use `--label` for an optional annotation.
 
 ## Contribution
 

@@ -1,8 +1,8 @@
 # Implementing a solver
 
-Every solver must implement `solve!` and both `field!` overloads defined in
-[`src/interface.jl`](../src/interface.jl). Constructors, physical models and
-supported devices are specific to each solver.
+Every solver implements `solve!` and both `field!` overloads described in the
+[solver interface](interface.md). Each solver defines its own constructor,
+physical model and supported devices.
 
 ## Required methods
 
@@ -95,17 +95,18 @@ They do not become requirements for other implementations.
 
 ## Validation
 
-- Check physical reference cases, units, signed-charge behavior, and gamma
-  dependence within the model's assumptions.
-- Compare E from both overloads on the same prepared solution. Check B for
-  both signs of `beta` against the solver's physical model.
-- Check return values, complete output overwriting, different evaluation counts,
-  repeated evaluation, and independence from particle-input mutation after
-  preparation completes.
-- Check masks with unreadable or nonfinite inactive entries, zero-charge
-  particles, empty evaluation arrays, and documented particle-batch policies.
-- Check supported precision, views, and devices, including actual GPU
-  execution when GPU support is claimed. Check constructor errors.
-- Measure preparation and evaluation separately after compilation and setup.
-  Check storage reuse and unintended copying or allocation; synchronize GPU
-  timings at measurement boundaries.
+Exercise the public workflow from particle preparation through field evaluation. Use a
+representative distribution and compare the fields with an independent physical
+reference, with tolerances justified by the model, units, and working precision.
+
+Extend the shared public contract tests for behavior that callers can observe.
+For example, verify that both `field!` overloads give the same E on a prepared
+solution, that B follows the model for each sign of `beta`, and that inactive
+evaluation points receive zero. Exercise supported precisions and backends,
+including actual CUDA execution when claiming GPU coverage. Add a separate
+regression case only for an observed failure these workflows would miss.
+
+For an algorithm or computational-path change, run the applicable physics tests
+and compare baseline and candidate end-to-end timings for the affected solvers
+and configurations under matched conditions. Use the [benchmark guide](benchmarking.md)
+to choose the workload. Report measured regressions and skipped checks with the results.
