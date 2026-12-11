@@ -13,7 +13,7 @@
   --line-strong: #c5c2b9;
   --line-soft: #eceae3;
   --axis: #3c4149;
-  --grid: #eae8e1;
+  --grid: #c8c6bd;
   --guide: #8d939c;
 
   /* Disciplined editorial accent (links & keyboard focus only) */
@@ -337,7 +337,7 @@ main.wrap {
 
 .grid-line {
   stroke: var(--grid);
-  stroke-width: 0.8;
+  stroke-width: 1.1;
   stroke-dasharray: 2 3;
 }
 
@@ -482,11 +482,6 @@ main.wrap {
   font-weight: 450;
   color: #b7b5ad;
   margin-left: 0.45rem;
-}
-
-.tooltip-meta {
-  color: #cac8c0;
-  margin-top: 0.14rem;
 }
 
 .tooltip-mono {

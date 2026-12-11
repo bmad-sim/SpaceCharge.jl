@@ -285,7 +285,6 @@ function showTooltip(obs, px, py) {
   tip.replaceChildren();
 
   tip.append(el("div", {class: "tooltip-main"}, formatMs(obs.median_ms)));
-  tip.append(el("div", {class: "tooltip-meta"}, "Iteration " + obs.iteration));
 
   tip.hidden = false;
   positionOverlay(tip, px, py, 14);
@@ -324,7 +323,6 @@ function openPopover(obs, px, py) {
     dl.append(el("dt", null, k), el("dd", null, valNode));
   };
 
-  addRow("Iteration", String(obs.iteration));
   if (obs.revisionLabels.size) {
     addRow(obs.revisionLabels.size === 1 ? "Label" : "Labels", [...obs.revisionLabels].join(" · "));
   }
