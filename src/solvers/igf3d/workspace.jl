@@ -26,7 +26,7 @@ function _get_workspace(mesh::IGF3D{T}; fft_flags=FFTW.MEASURE) where T
         result = similar(pad)
         rhohat = similar(mesh.rho, Complex{T}, (n[1]+1, dims[2], dims[3]))
         product = similar(rhohat)
-        corners = similar(mesh.rho, n .+ 1)
+        corners = potential_fd ? nothing : similar(mesh.rho, n .+ 1)
         octant = similar(mesh.rho)
         potential = potential_fd ? similar(mesh.rho) : nothing
         # Kernel selectors: 1:3 are direct field components; 0 is the scalar
