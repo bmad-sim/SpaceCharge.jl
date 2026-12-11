@@ -1,0 +1,283 @@
+{
+  "schema": 1,
+  "source_commit": "e1e6f2857ea3a98e5c1aaac0d780f3c1bcea6670",
+  "source_dirty": false,
+  "suite_commit": "2f24e4f68c2f9652b363abf3d17708731bd94969",
+  "suite_dirty": false,
+  "measured_at_utc": "2026-12-11T07:53:31.839Z",
+  "machine": {
+    "name": "nid001329",
+    "os": "Linux",
+    "arch": "x86_64",
+    "cpu": "AMD EPYC 7763 64-Core Processor",
+    "logical_cpus": 128,
+    "threads": 1,
+    "fft_threads": 1,
+    "cpu_allowed_list": "48",
+    "gpu": {
+      "model": "NVIDIA A100-SXM4-40GB",
+      "device": 0,
+      "visible_devices": 1,
+      "memory_bytes": 42404806656
+    }
+  },
+  "software": {
+    "julia": "1.11.7",
+    "packages": {
+      "BenchmarkTools": "1.8.0",
+      "CUDA": "5.9.6",
+      "FFTW": "1.10.0",
+      "JSON": "1.13.4",
+      "KernelAbstractions": "0.9.39",
+      "SIMD": "3.8.2",
+      "SpaceCharge": "1.3.0"
+    },
+    "fft_provider": "fftw",
+    "cuda": {
+      "driver_api": "13.1.0",
+      "driver": "580.196.11",
+      "runtime": "13.0.0"
+    }
+  },
+  "label": "Baseline",
+  "measurements": [
+    {
+      "case": {
+        "name": "gaussian-100k",
+        "npart": 100000
+      },
+      "solver": "BarnesHutSC",
+      "configuration": {
+        "name": "depth3-order2",
+        "depth": 3,
+        "order": 2,
+        "max_roots": 64,
+        "softening_fraction": 0.5
+      },
+      "backend": "CUDA",
+      "precision": "Float32",
+      "measurement": "end_to_end",
+      "samples_ms": [
+        47.705777,
+        19.99725,
+        20.551023,
+        20.761532,
+        54.673923
+      ]
+    },
+    {
+      "case": {
+        "name": "gaussian-100k",
+        "npart": 100000
+      },
+      "solver": "BarnesHutSC",
+      "configuration": {
+        "name": "depth3-order2",
+        "depth": 3,
+        "order": 2,
+        "max_roots": 64,
+        "softening_fraction": 0.5
+      },
+      "backend": "CUDA",
+      "precision": "Float64",
+      "measurement": "end_to_end",
+      "samples_ms": [
+        54.353101,
+        48.299608,
+        24.009091,
+        25.333922,
+        23.377758
+      ]
+    },
+    {
+      "case": {
+        "name": "gaussian-10k",
+        "npart": 10000
+      },
+      "solver": "DirectSC",
+      "configuration": {
+        "name": "pairwise",
+        "softening_length": 0.0
+      },
+      "backend": "CUDA",
+      "precision": "Float32",
+      "measurement": "end_to_end",
+      "samples_ms": [
+        46.399604,
+        18.313012,
+        4.411377,
+        4.390897,
+        12.898951
+      ]
+    },
+    {
+      "case": {
+        "name": "gaussian-10k",
+        "npart": 10000
+      },
+      "solver": "DirectSC",
+      "configuration": {
+        "name": "pairwise",
+        "softening_length": 0.0
+      },
+      "backend": "CUDA",
+      "precision": "Float64",
+      "measurement": "end_to_end",
+      "samples_ms": [
+        15.206095,
+        11.183894,
+        14.386596,
+        34.404296,
+        32.557724
+      ]
+    },
+    {
+      "case": {
+        "name": "gaussian-10m",
+        "npart": 10000000
+      },
+      "solver": "IGF3D",
+      "configuration": {
+        "name": "direct-64",
+        "grid_size": [
+          64,
+          64,
+          64
+        ],
+        "field_method": "direct",
+        "cache_green": false
+      },
+      "backend": "CUDA",
+      "precision": "Float32",
+      "measurement": "end_to_end",
+      "samples_ms": [
+        13.447023,
+        15.535012,
+        16.438626,
+        39.988173,
+        20.009972
+      ]
+    },
+    {
+      "case": {
+        "name": "gaussian-10m",
+        "npart": 10000000
+      },
+      "solver": "IGF3D",
+      "configuration": {
+        "name": "potential-fd-64",
+        "grid_size": [
+          64,
+          64,
+          64
+        ],
+        "field_method": "potential_fd",
+        "cache_green": false
+      },
+      "backend": "CUDA",
+      "precision": "Float32",
+      "measurement": "end_to_end",
+      "samples_ms": [
+        37.74866,
+        35.997122,
+        16.009322,
+        15.999393,
+        12.00699
+      ]
+    },
+    {
+      "case": {
+        "name": "gaussian-10m",
+        "npart": 10000000
+      },
+      "solver": "GaussianSC",
+      "configuration": {
+        "name": "fit"
+      },
+      "backend": "CUDA",
+      "precision": "Float32",
+      "measurement": "end_to_end",
+      "samples_ms": [
+        20.448543,
+        10.44,
+        14.209411,
+        19.999953,
+        2.450744
+      ]
+    },
+    {
+      "case": {
+        "name": "gaussian-10m",
+        "npart": 10000000
+      },
+      "solver": "IGF3D",
+      "configuration": {
+        "name": "direct-64",
+        "grid_size": [
+          64,
+          64,
+          64
+        ],
+        "field_method": "direct",
+        "cache_green": false
+      },
+      "backend": "CUDA",
+      "precision": "Float64",
+      "measurement": "end_to_end",
+      "samples_ms": [
+        52.489902,
+        13.868901,
+        16.009602,
+        15.987821,
+        14.919638
+      ]
+    },
+    {
+      "case": {
+        "name": "gaussian-10m",
+        "npart": 10000000
+      },
+      "solver": "IGF3D",
+      "configuration": {
+        "name": "potential-fd-64",
+        "grid_size": [
+          64,
+          64,
+          64
+        ],
+        "field_method": "potential_fd",
+        "cache_green": false
+      },
+      "backend": "CUDA",
+      "precision": "Float64",
+      "measurement": "end_to_end",
+      "samples_ms": [
+        15.887526,
+        15.992609,
+        24.958992,
+        19.051513,
+        3.213223
+      ]
+    },
+    {
+      "case": {
+        "name": "gaussian-10m",
+        "npart": 10000000
+      },
+      "solver": "GaussianSC",
+      "configuration": {
+        "name": "fit"
+      },
+      "backend": "CUDA",
+      "precision": "Float64",
+      "measurement": "end_to_end",
+      "samples_ms": [
+        31.238762,
+        28.669078,
+        4.408943,
+        4.39785,
+        51.191093
+      ]
+    }
+  ]
+}
