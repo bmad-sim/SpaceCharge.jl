@@ -45,7 +45,10 @@ GaussianSCParams{T}() where {T} = GaussianSCParams{T}(ntuple(_ -> zero(T), 9)...
 """
     GaussianSC(; T=Float64, backend=CPU())
 
-Gaussian space-charge solver. `solve!(sc, x, y, z, charge, gamma; mask=nothing)`
+Compute transverse fields with the Bassetti–Erskine formula for elliptical
+Gaussian beams and the round-beam formula for nearly round beams.
+
+`solve!(sc, x, y, z, charge, gamma; mask=nothing)`
 fits the active particles and stores the fit in `sc.params`;
 `field!(Ex, Ey, Ez, sc, x, y, z; mask=nothing)` evaluates the lab-frame
 field in V/m. Works with CPU and GPU arrays. With SIMD.jl loaded, dense CPU

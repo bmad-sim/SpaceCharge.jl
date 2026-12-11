@@ -5,7 +5,7 @@
     return i < n - 1 ? (i, u - i) : (n - 2, one(x))
 end
 
-# Only the sum is needed. Backends can specialize this update without changing CIC.
+# Backends can specialize the sum without changing the deposition weights.
 @inline function _deposit_add!(rho, charge, i, j, k, ::Nothing)
     @inbounds Atomix.@atomic rho[i, j, k] += charge
     return nothing
@@ -19,7 +19,7 @@ end
 """
     deposit_particle!(rho, particle_x, particle_y, particle_z, particle_q, min_bounds, inv_delta; use_atomic=false)
 
-Deposit a particle's charge onto eight neighboring nodes using CIC weights.
+Deposit a particle's charge onto the eight nodes of its cell using trilinear weights.
 """
 @inline function deposit_particle!(
     rho,

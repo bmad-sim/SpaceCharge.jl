@@ -3,7 +3,8 @@
            fft_flags=FFTW.MEASURE, cache_green=true,
            at_cathode=false, field_method=:direct)
 
-Reusable integrated Green-function FFT solver. Each particle-based `solve!`
+Particle-in-cell (PIC) solver using FFTs and integrated Green functions.
+Each particle-based `solve!`
 fits the active particles unless given `bounds=(lo, hi)` for that call.
 Active charges must be finite; with supplied bounds, active positions must also
 be finite and inside the closed bounds.
