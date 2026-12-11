@@ -602,7 +602,8 @@ function render() {
   renderDeviceToggle();
 
   const solverRows = observations.filter(r => r.solver === selection.solver);
-  const available = new Set(solverRows.map(r => r.suite));
+  const deviceRows = solverRows.filter(r => r.device === selection.device);
+  const available = new Set((deviceRows.length ? deviceRows : solverRows).map(r => r.suite));
   const suite = [...iterations.keys()].filter(s => available.has(s)).at(-1);
   const suiteRows = solverRows.filter(r => r.suite === suite);
   const workload = suiteRows.at(-1);
