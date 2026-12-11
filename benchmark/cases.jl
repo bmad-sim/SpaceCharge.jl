@@ -10,4 +10,5 @@ function gaussian_beam(T, npart)
 end
 
 Dict(name => (T -> gaussian_beam(T, n)) for (name, n) in
-     (("gaussian-1k", 1_000), ("gaussian-10k", 10_000), ("gaussian-100k", 100_000)))
+     (("gaussian-1k", 1_000), ("gaussian-10k", 10_000), ("gaussian-100k", 100_000),
+      ("gaussian-1m", 1_000_000), ("gaussian-10m", 10_000_000)))

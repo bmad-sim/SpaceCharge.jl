@@ -34,22 +34,25 @@ data. The representative 100k-particle, 64³ IGF case follows the previous suite
 
 | Solver | Named configurations | Particle counts |
 | --- | --- | --- |
-| IGF3D | `direct-64`, `potential-fd-64` | 1k, 10k, 100k |
-| IGF3D | `direct-32`, `potential-fd-32`, `direct-128`, `potential-fd-128` | 100k |
-| BarnesHutSC | `depth3-order2` | 1k, 10k, 100k |
-| BarnesHutSC | `depth2-order2`, `depth3-order0` | 10k |
-| GaussianSC | `fit` | 1k, 10k, 100k |
+| IGF3D | `direct-64`, `potential-fd-64` | 1k, 10k, 100k, 1M, 10M |
+| IGF3D | `direct-32`, `potential-fd-32`, `direct-128`, `potential-fd-128` | 1M |
+| BarnesHutSC | `depth3-order2` | 1k, 10k, 100k, 1M |
+| BarnesHutSC | `depth2-order2`, `depth3-order0` | 100k |
+| GaussianSC | `fit` | 1k, 10k, 100k, 1M, 10M |
 | DirectSC | `pairwise` | 1k, 10k |
 
-Case names are `gaussian-1k`, `gaussian-10k` and `gaussian-100k`. The IGF
-sweep varies cubic mesh resolution at fixed particle count for both field
-methods, in free space with fitted bounds and Green caching disabled. The tree
-sweep changes either depth or multipole order from the default, holding
-`max_roots=64` and `softening_fraction=0.5` fixed. GaussianSC uses its fit;
-DirectSC uses zero softening and stops at 10k because evaluating N sources at
-N particles takes quadratic work. All four solvers overlap at 1k and 10k.
-These are timings of different physical models; accuracy comparisons require
-independent evidence.
+The cases are `gaussian-1k`, `gaussian-10k`, `gaussian-100k`, `gaussian-1m`
+and `gaussian-10m`. All four solvers overlap at 1k and 10k. DirectSC uses zero
+softening and stops at 10k because evaluating N sources at N particles takes
+quadratic work. The other three solvers overlap through 1M.
+
+IGF varies particle count on a fixed 64-cells-per-axis mesh. At 1M, both field
+methods also vary mesh resolution at fixed particle count, with fitted bounds
+in free space and Green caching disabled. Barnes–Hut varies either depth or
+multipole order at 100k, holding `max_roots=64` and `softening_fraction=0.5`
+fixed. GaussianSC uses its public fit. The 10M cases exercise particle
+throughput in IGF and GaussianSC. Accuracy comparisons require independent
+evidence.
 
 ### Optional IGF measurements
 
