@@ -9,7 +9,7 @@ function run_metadata(gpu)
                cpu=first(Sys.cpu_info()).model, logical_cpus=Sys.CPU_THREADS,
                threads=Threads.nthreads(), fft_threads=FFTW.get_num_threads())
     packages = Dict(string(nameof(m)) => string(pkgversion(m))
-                    for m in (SpaceCharge, KernelAbstractions, FFTW, CUDA, JSON))
+                    for m in (SpaceCharge, KernelAbstractions, FFTW, CUDA, BenchmarkTools, JSON))
     software = (; julia=string(VERSION), packages, fft_provider=string(FFTW.get_provider()))
     if gpu
         dev = CUDA.device()

@@ -42,9 +42,11 @@ with two fields. It may include other Julia files relative to its location.
 
 The runner generates a physical case once per precision and shares its inputs
 across selected solvers. It places arrays, constructs solvers and preallocates
-outputs before timing. Five warmup repetitions are discarded for each combination. Each
-sample calls both public operations again on the warmed solver and waits for
-CUDA completion before stopping the clock. FFT plans and work buffers can be
+outputs before timing. Five explicit warmup calls precede BenchmarkTools sampling. BenchmarkTools also
+discards its trial warmup. Each sample performs one complete operation (`evals=1`)
+and waits for CUDA completion before stopping the clock. A trial has a two-second
+budget; if it ends early the runner collects the remaining samples in another
+trial. Raw nanosecond timings are converted to milliseconds. FFT plans and work buffers can be
 reused. Green spectra are rebuilt on every IGF solve. CPU FFTW uses one thread;
 set Julia threads at startup. Run cases serially on an idle machine.
 

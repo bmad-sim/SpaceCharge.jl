@@ -1,4 +1,4 @@
-using SpaceCharge, CUDA, FFTW
+using SpaceCharge, BenchmarkTools, CUDA, FFTW
 using KernelAbstractions: KernelAbstractions, get_backend
 
 include("records.jl")
@@ -62,12 +62,21 @@ function measure(cfg, beam, T, gpu, samples)
         gpu && CUDA.synchronize()
         return nothing
     end
-    sample_ms() = 1000 * @elapsed operation()
-    # Warm the same timed call, including lazy workspaces and FFT planning.
+    return sample_times_ms(operation, samples)
+end
+
+function sample_times_ms(operation, samples)
     for _ in 1:5
-        sample_ms()
+        operation()
     end
-    return [sample_ms() for _ in 1:samples]
+    bench = @benchmarkable $operation() evals=1 seconds=2.0
+    times_ns = Float64[]
+    # A trial may hit its time budget early. Continue until the record is complete.
+    while length(times_ns) < samples
+        trial = run(bench; samples=samples-length(times_ns))
+        append!(times_ns, trial.times)
+    end
+    return times_ns ./ 1e6
 end
 
 function run_matrix(suite, opts)
