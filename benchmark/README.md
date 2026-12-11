@@ -88,30 +88,31 @@ bench() {
 }
 ```
 
-### Proposed version-history selections
+### Fixed version-history suite
 
-Set `N=1` for both public Perlmutter profiles. Use `BACKEND=cpu` on one EPYC
-7763 core or `BACKEND=cuda` on one A100 40 GB with one pinned host core.
-Run the same physical case for each solver on both profiles and record
-Float32 and Float64 as separate series on the same CPU/GPU comparison plots.
+Set `N=1` for both Perlmutter profiles. Use `BACKEND=cpu` on one pinned EPYC
+7763 core with SIMD enabled by the runner, or `BACKEND=cuda` on one A100 40 GB
+with one pinned host core. Use one Julia thread and one FFTW thread on each.
 
-| Solver | Candidate particle count | Configuration |
-| --- | --- | --- |
-| IGF3D | 10M | Both field methods on a 64-cells-per-axis mesh |
-| GaussianSC | 10M | Gaussian fit |
-| BarnesHutSC | 1M | Depth 3, order 2 |
-| DirectSC | 10k | Unsoftened pairwise sum |
+| Solver | Particles | Configuration |
+| --- | ---: | --- |
+| IGF3D | 10M | `direct-64` and `potential-fd-64` on a 64³ mesh |
+| GaussianSC | 10M | `fit` |
+| BarnesHutSC | 100k | `depth3-order2` |
+| DirectSC | 10k | `pairwise` |
 
-These particle counts are provisional pending review of Perlmutter scaling
-measurements. Once accepted, each public row will contain five raw end-to-end
-timings. Compare the same case, settings,
-hardware, affinity and precision across source commits.
+From the repository root, run this command once on each device. The history
+suite selects the five pairs above from the standard suite. One invocation writes
+one grouped JSON file with ten end-to-end measurements in Float32 and Float64,
+each with five raw timings. Compare the same case, settings, device, affinity
+and precision across source commits. Plot both precisions as separate series on the same chart.
 
 ```sh
-bench --case gaussian-10m --configuration direct-64,potential-fd-64,fit --precision Float32,Float64 --measurement end_to_end --samples 5 --out "$RESULTS/history"
-bench --case gaussian-1m --configuration depth3-order2 --precision Float32,Float64 --measurement end_to_end --samples 5 --out "$RESULTS/history"
-bench --case gaussian-10k --configuration pairwise --precision Float32,Float64 --measurement end_to_end --samples 5 --out "$RESULTS/history"
+bench --suite benchmark/history.jl --precision Float32,Float64 --measurement end_to_end --samples 5 --out "$RESULTS/history"
 ```
+
+Submit only these fixed, official records to `bench-history` for separate review.
+Keep IGF diagnostics, cross-solver comparisons and scaling results in private scratch.
 
 ### Cross-solver comparison
 
@@ -142,11 +143,6 @@ each invocation. The other canonical configurations need no thread sweep.
 ```sh
 bench --case gaussian-1m --configuration potential-fd-64 --precision Float64 --out "$RESULTS/scaling"
 ```
-
-After the reference counts are accepted, submit only the fixed official
-end-to-end history records to `bench-history` for
-separate review and acceptance. Keep IGF diagnostics, cross-solver comparisons
-and scaling results in private scratch.
 
 In earlier scalar-path diagnostics, GaussianSC CPU field evaluation failed during
 compilation at 8 and 64 Julia/FFTW threads on Perlmutter with Julia 1.11.7
@@ -189,7 +185,7 @@ Public history uses exactly two resource profiles:
 Both use one process, one Julia thread and one FFTW thread. Keep host affinity
 fixed across versions. Use a CPU allocation with `-C cpu`, or a GPU allocation
 with `-C 'gpu&hbm40g'` and one GPU. Start a compute-node task inside the
-allocation and run the fixed history commands above in that task.
+allocation and run the fixed history command above in that task.
 [ImpactX reference profiles](https://github.com/BLAST-ImpactX/impactx-benchmarks/blob/837d7dfd8365c027e3357a88031784a9b01568a0/machines/PERLMUTTER.md) · [Perlmutter architecture](https://docs.nersc.gov/systems/perlmutter/architecture/)
 
 ```sh
