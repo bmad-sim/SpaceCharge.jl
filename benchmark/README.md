@@ -88,7 +88,9 @@ bench() {
 
 ### Version history
 
-Use Float64 and five repetitions. Track IGF's two field methods on the same
+Use Float64 and five repetitions. Set `N=1` for both public Perlmutter profiles.
+Use `BACKEND=cpu` on one EPYC 7763 core or `BACKEND=cuda` on one A100 40 GB
+with one pinned host core. Track IGF's two field methods on the same
 64-cells-per-axis mesh, Barnes–Hut's default tree and the Gaussian fit at 1M.
 Track the pairwise solver at 10k. Only these five end-to-end measurements on each official Perlmutter profile
 are eligible for public historical line plots. Compare each solver and
@@ -96,8 +98,8 @@ configuration to itself across source commits with the same case, suite
 definition, hardware, affinity, threads and precision.
 
 ```sh
-bench --case gaussian-1m --configuration direct-64,potential-fd-64,depth3-order2,fit --precision Float64 --measurement end_to_end --out "$RESULTS/history"
-bench --case gaussian-10k --configuration pairwise --precision Float64 --measurement end_to_end --out "$RESULTS/history"
+bench --case gaussian-1m --configuration direct-64,potential-fd-64,depth3-order2,fit --precision Float64 --measurement end_to_end --samples 5 --out "$RESULTS/history"
+bench --case gaussian-10k --configuration pairwise --precision Float64 --measurement end_to_end --samples 5 --out "$RESULTS/history"
 ```
 
 ### Cross-solver comparison
@@ -134,11 +136,9 @@ Submit only the two official end-to-end history selections to `bench-history` fo
 separate review and acceptance. Keep IGF diagnostics, cross-solver comparisons
 and scaling results in private scratch.
 
-On Perlmutter with Julia 1.11.7 and FFTW.jl 1.10.0, GaussianSC CPU field
-evaluation failed during compilation at 8 and 64 Julia/FFTW threads. Select
-the other history configurations separately on those profiles. Keep the
-GaussianSC series open until its field evaluation succeeds at the specified
-thread count.
+For private threaded diagnostics, GaussianSC CPU field evaluation failed during
+compilation at 8 and 64 Julia/FFTW threads on Perlmutter with Julia 1.11.7
+and FFTW.jl 1.10.0. The single-thread CPU job completed.
 
 ## Suite definitions
 
@@ -167,42 +167,37 @@ reused. The IGF solver rebuilds Green spectra during each solve.
 
 ## Perlmutter reference hardware
 
-Use separate official CPU series for **1, 8 and 64 physical cores on one AMD
-EPYC 7763 socket** on a Perlmutter CPU compute node. Use one Julia process,
-one hardware thread per selected core, and set both Julia and FFTW threads to
-the selected core count. Keep the same cores/NUMA placement across revisions.
-The GPU reference is **one NVIDIA A100 40 GB on a Perlmutter GPU compute node**,
-with one Julia process and one visible GPU. Use one Julia and FFTW thread for
-the GPU reference and keep host affinity fixed. Treat workstation runs, A100
-80 GB runs and other layouts as separate series. The runner accepts development
-hardware. [ImpactX reference profiles](https://github.com/BLAST-ImpactX/impactx-benchmarks/blob/837d7dfd8365c027e3357a88031784a9b01568a0/machines/PERLMUTTER.md) · [Perlmutter architecture](https://docs.nersc.gov/systems/perlmutter/architecture/)
+Public history uses exactly two resource profiles:
 
-Use a normal CPU Slurm allocation (`-C cpu`) and one compute-node task. Inspect
-`lscpu -p=CPU,CORE,SOCKET,NODE` and the task's allowed CPU list to choose
-one Linux CPU ID per physical core on one socket. For example, **if** your
-allocated socket's first hardware threads are CPUs 0–63, its three selections
-can be `0`, `0-7` and `0-63`. Run the following inside the appropriately
-allocated compute-node task, once with `N`/`CPU_LIST` set for each profile:
+| Profile | Placement |
+| --- | --- |
+| CPU | One physical core of one AMD EPYC 7763 socket on a Perlmutter CPU node. |
+| GPU | One NVIDIA A100 40 GB on a Perlmutter GPU node, with one visible GPU and one pinned physical host core. |
+
+Both use one process, one Julia thread and one FFTW thread. Keep host affinity
+fixed across versions. Use a CPU allocation with `-C cpu`, or a GPU allocation
+with `-C 'gpu&hbm40g'` and one GPU. Start a compute-node task inside the
+allocation and run the fixed history commands above in that task.
+[ImpactX reference profiles](https://github.com/BLAST-ImpactX/impactx-benchmarks/blob/837d7dfd8365c027e3357a88031784a9b01568a0/machines/PERLMUTTER.md) · [Perlmutter architecture](https://docs.nersc.gov/systems/perlmutter/architecture/)
 
 ```sh
-taskset -c "$CPU_LIST" julia --startup-file=no --threads="$N" --project=benchmark benchmark/run.jl --backend cpu --fft-threads "$N"
+# CPU history
+srun -N1 -n1 -c1 --hint=nomultithread --cpu-bind=cores --pty bash
+# GPU history
+srun -N1 -n1 -c1 --hint=nomultithread --cpu-bind=cores --gpus-per-task=1 --pty bash
 ```
 
-For GPU runs, request `-C 'gpu&hbm40g'` in the allocation. A one-task Slurm step
-can restrict visibility to one GPU:
+Within the task, use `lscpu -p=CPU,CORE,SOCKET,NODE` and the allowed CPU list
+to identify the allocated CPU ID for `CPU_LIST`. Keep the topology and binding
+in the job log. Records include hardware, Julia/FFTW threads and the Linux
+process's allowed CPU list when available.
 
-```sh
-srun -N 1 -n 1 -c 2 --cpu-bind=cores --gpus-per-task=1 julia --startup-file=no --threads=1 --project=benchmark benchmark/run.jl --backend cuda --fft-threads 1
-```
-
-Keep the node's CPU topology and binding in the job log. The JSON includes
-the observed CPU/GPU identity, Julia and FFTW thread counts, and on Linux
-the process's allowed CPU list when available. Group history by hardware,
-backend, affinity and actual thread counts. Keep the layout fixed across software
-versions. For a dedicated thread-scaling experiment, select one representative
-case/configuration and repeat at 1, 2, 4, 8, 16, 32 and 64 cores with matching
-Julia/FFTW counts and core masks. Thread count is a launch setting, independent of
-the case matrix. [NERSC process and GPU binding](https://docs.nersc.gov/jobs/affinity/)
+The standard **private** threaded checks use 8 or 64 physical cores on one
+CPU socket with matching Julia/FFTW thread counts. For example, if the allowed
+first hardware threads on that socket are CPU IDs 0-63, use `N=8` with
+`CPU_LIST=0-7`, or `N=64` with `CPU_LIST=0-63`. For optional thread scaling
+select the same case and configuration throughout the 1/2/4/8/16/32/64 sweep.
+[NERSC process binding](https://docs.nersc.gov/jobs/affinity/)
 
 ## Result file
 
