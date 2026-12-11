@@ -117,6 +117,12 @@ function canonicalJson(val) {
   return JSON.stringify(val);
 }
 
+function formatParticleCount(count) {
+  if (count >= 1_000_000) return (count / 1_000_000) + "M";
+  if (count >= 1_000) return (count / 1_000) + "k";
+  return String(count);
+}
+
 function formatMs(val, exact = false) {
   return (exact ? numExact : numShort).format(val) + " ms";
 }
@@ -592,7 +598,7 @@ function render() {
   const suite = [...iterations.keys()].filter(s => available.has(s)).at(-1);
   const suiteRows = solverRows.filter(r => r.suite === suite);
   const workload = suiteRows.at(-1);
-  $("workload").textContent = workload.case.npart.toLocaleString("en") + " particles";
+  $("workload").textContent = formatParticleCount(workload.case.npart) + " particles";
 
   let rows = suiteRows.filter(r => r.device === selection.device && r.caseKey === workload.caseKey);
   $("plot-stage").hidden = !rows.length;
