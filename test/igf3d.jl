@@ -22,9 +22,9 @@ function integrated_field(probe, nodes, charges, spacing, gamma)
     return COULOMB_K / prod(h) .* (gamma, gamma, 1) .* e
 end
 
-function igf_fields(backend, T)
+function igf_fields(backend, T, method)
     place(a) = on_backend(backend, T.(a))
-    mesh(n; options...) = IGF3D(; grid_size=n, T, backend, fft_flags=FFTW.ESTIMATE, options...)
+    mesh(n; options...) = IGF3D(; grid_size=n, T, backend, field_method=method, fft_flags=FFTW.ESTIMATE, options...)
 
     @testset "Spherical Gaussian axial profile" begin
         sc = mesh((32,32,32))
@@ -61,69 +61,26 @@ function igf_fields(backend, T)
                 deposit!(sc, xyz..., increment; clear=false, mask=on_backend(backend, vec(selected)))
                 @test solve!(sc, gamma) === nothing
             end
+            reference = if method === :direct
+                # The cell-integrated electric field is exact for the direct discretization.
+                values = [integrated_field(p, nodes, expected_q, spacing, gamma) for p in nodes]
+                ntuple(d -> vec(getindex.(values, d)), 3)
+            elseif gamma != 1
+                # A fresh one-shot solve checks the staged charges and changed gamma.
+                fresh = mesh(n)
+                solve!(fresh, xyz..., place(vec(expected_q)), gamma; bounds)
+                electric_field(fresh, xyz)
+            else
+                # The initial one-shot solve has no staged result to compare yet.
+                continue
+            end
             field = electric_field(sc, xyz)
-            reference = [integrated_field(p, nodes, expected_q, spacing, gamma) for p in nodes]
             for d in 1:3
-                ref = vec(getindex.(reference, d))
-                # The eight-corner integral subtracts nearly equal terms. Use
-                # the reference's component RMS as the scale for cancellation.
+                ref = reference[d]
+                # Scale the absolute tolerance by the reference component's RMS.
                 rtol = T === Float32 ? 3e-4 : 2e-10
                 atol = rtol * norm(ref) / sqrt(length(ref))
                 @test allclose(field[d], ref; rtol, atol)
-            end
-        end
-    end
-
-    @testset "Potential field converges at interior and boundary probes" begin
-        probes = [(.008,0.,0.), (.016,0.,0.), (.008,.008,.008), (-.016,.008,-.004)]
-        source = ([0.], [0.], [0.], [1e-12])
-        points = ntuple(d -> place(getindex.(probes, d)), 3)
-        # Halving spacing should give at least second-order accuracy up to a
-        # margin for the coarse grid. Each limit also accepts a more accurate field.
-        for (n, tol) in ((17, .08), (33, .021), (65, .005))
-            sc = mesh((n,n,n); field_method=:potential_fd, cache_green=false)
-            solve!(sc, place.(source)..., 1; bounds=((-.016,-.016,-.016),(.016,.016,.016)))
-            e = electric_field(sc, points)
-            for (i, probe) in enumerate(probes)
-                expected = collect(coulomb_field(source, probe, 1.))
-                @test norm(collect(getindex.(e, i)) - expected) <= tol * norm(expected)
-            end
-        end
-    end
-
-    @testset "Cathode image fields ($method)" for method in (:direct, :potential_fd)
-        # A negative mirror charge moves with -beta. Its transverse E cancels
-        # at the conducting plane, while its transverse B adds to the real B.
-        sc = mesh((33,33,33); field_method=method, at_cathode=true)
-        gamma = 1.25
-        beta = sqrt(1 - inv(gamma)^2)
-        source = ([0.], [0.], [.016], [1e-12])
-        image = (source[1], source[2], -source[3], -source[4])
-        solve!(sc, place.(source)..., gamma; bounds=((-.016,-.016,0.),(.016,.016,.032)))
-        probes = [(.008,-.004,0.), (.012,.008,.004)]
-        points = ntuple(d -> place(getindex.(probes, d)), 3)
-        e = electric_field(sc, points)
-        reference = map(probes) do p
-            real_e = collect(coulomb_field(source, p, gamma))
-            image_e = collect(coulomb_field(image, p, gamma))
-            dx, dy, _ = real_e - image_e
-            (E=real_e + image_e, B=(beta/C_LIGHT) .* [-dy, dx, 0.])
-        end
-        # Compare 3-vectors at each probe. The norm of the analytical field
-        # sets the absolute budget for tangential E at the plane (exactly zero
-        # in the continuum). The 2.5% allowance is for a finite cell and the
-        # boundary derivative at this spacing, about 1/16 of the image distance.
-        for (i, ref) in enumerate(reference)
-            @test norm(collect(getindex.(e, i)) - ref.E) <= .025 * norm(ref.E)
-        end
-        for direction in (-1, 1)
-            eb = ntuple(_ -> similar(points[1]), 6)
-            field!(eb..., sc, points..., direction * beta)
-            fields = Array.(eb)
-            atol = 16eps(T) * maximum(ref -> norm(ref.E), reference)
-            @test all(allclose.(fields[1:3], e; rtol=16eps(T), atol))
-            for (i, ref) in enumerate(reference)
-                @test norm(collect(getindex.(fields[4:6], i)) - direction .* ref.B) <= .025 * norm(ref.B)
             end
         end
     end

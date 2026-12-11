@@ -27,8 +27,8 @@ function solver_workflows(backend, T)
     @testset "BarnesHutSC" begin
         barnes_hut_fields(backend, T)
     end
-    @testset "IGF3D" begin
-        igf_fields(backend, T)
+    @testset "IGF3D ($method)" for method in (:direct, :potential_fd)
+        igf_fields(backend, T, method)
     end
 end
 

@@ -11,8 +11,13 @@ function public_interface(backend, T)
     points = padded.(probes)
     tol = T === Float32 ? 2e-4 : 2e-11
 
-    @testset "$S" for S in (DirectSC, GaussianSC, BarnesHutSC, IGF3D)
-        sc = S === IGF3D ? S(; T, backend, fft_flags=FFTW.ESTIMATE) : S(; T, backend)
+    igf(method) = IGF3D(; T, backend, fft_flags=FFTW.ESTIMATE, field_method=method)
+    solvers = ("DirectSC" => DirectSC(; T, backend),
+               "GaussianSC" => GaussianSC(; T, backend),
+               "BarnesHutSC" => BarnesHutSC(; T, backend),
+               "IGF3D (direct)" => igf(:direct),
+               "IGF3D (potential_fd)" => igf(:potential_fd))
+    @testset "$name" for (name, sc) in solvers
         # Strided particle and evaluation vectors are valid public inputs.
         strided(a) = view(on_backend(backend, repeat(a; inner=2)), 1:2:2length(a))
         @test solve!(sc, strided.(xyz)..., strided(q), gamma) === nothing
