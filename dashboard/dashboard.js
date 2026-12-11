@@ -440,7 +440,9 @@ function drawHistoryPlot(seriesList, revisions) {
   const gridGroup = svgEl("g");
   ySpec.ticks.forEach((v, i) => {
     const py = yMap(v);
-    gridGroup.append(svgEl("line", {class: "grid-line", x1: margin.left, x2: width - margin.right, y1: py, y2: py}));
+    if (v !== 0) {
+      gridGroup.append(svgEl("line", {class: "grid-line", x1: margin.left, x2: width - margin.right, y1: py, y2: py}));
+    }
     gridGroup.append(svgEl("text", {class: "tick-label", x: margin.left - 9, y: py + 4, "text-anchor": "end"}, yTickLabels[i]));
   });
   svg.append(gridGroup);
