@@ -394,7 +394,14 @@ function buildSeriesList(rows) {
 
 function drawHistoryPlot(seriesList, revisions) {
   const count = revisions.size;
-  const tagged = [...revisions.values()].filter(r => r.labels.size);
+  const points = seriesList.flatMap(s => s.points);
+  const highestLabelled = new Map();
+  for (const point of points) {
+    if (!point.revisionLabels.size) continue;
+    const previous = highestLabelled.get(point.iteration);
+    if (!previous || point.median_ms > previous.median_ms) highestLabelled.set(point.iteration, point);
+  }
+  const tagged = [...highestLabelled.values()].sort((a, b) => a.iteration - b.iteration);
   const svg = $("plot-svg");
   const stage = $("plot-stage");
   svg.replaceChildren();
@@ -403,15 +410,15 @@ function drawHistoryPlot(seriesList, revisions) {
   const width = Math.max(320, Math.round(stage.clientWidth - 16) || 760);
   const height = Math.round(Math.max(320, Math.min(440, width * 0.46)));
 
-  const allY = seriesList.flatMap(s => s.points.map(p => p.median_ms));
+  const allY = points.map(p => p.median_ms);
   const ySpec = computeLinearTicks(Math.min(...allY), Math.max(...allY), 5);
   const yTickLabels = ySpec.ticks.map(formatTickValue);
   const maxYChars = Math.max(3, ...yTickLabels.map(s => s.length));
 
   const margin = {
-    top: 18,
+    top: tagged.length ? 32 : 18,
     right: 22,
-    bottom: tagged.length ? 70 : 52,
+    bottom: 52,
     left: Math.min(86, Math.max(54, 28 + maxYChars * 7.2))
   };
   const plotW = Math.max(160, width - margin.left - margin.right);
@@ -427,7 +434,7 @@ function drawHistoryPlot(seriesList, revisions) {
   const xMap = k => count === 1 ? margin.left + plotW / 2
     : margin.left + padX + (k - 1) * (plotW - 2 * padX) / (count - 1);
   const stride = Math.max(1, Math.ceil(count / Math.max(2, Math.floor(plotW / 55))));
-  const ticks = new Set([count, ...tagged.map(r => r.number)]);
+  const ticks = new Set([count]);
   for (let k = 1; k <= count; k += stride) ticks.add(k);
   const xTicks = [...ticks].sort((a, b) => a - b).map(k => ({pos: xMap(k), label: String(k)}));
 
@@ -453,19 +460,6 @@ function drawHistoryPlot(seriesList, revisions) {
       lastRight = tick.pos + estW / 2;
     }
   }
-  // Keep annotations centered on their integer ticks, including between regular ticks.
-  tagged.forEach(({number, labels}, i) => {
-    const x = xMap(number);
-    const left = i ? (x + xMap(tagged[i - 1].number)) / 2 : 0;
-    const right = i + 1 < tagged.length ? (x + xMap(tagged[i + 1].number)) / 2 : width;
-    const halfWidth = Math.max(0, Math.min(x - left, right - x) - 2);
-    const text = [...labels].join(" · ");
-    const box = svgEl("foreignObject", {
-      x: x - halfWidth, y: margin.top + plotH + 24, width: 2 * halfWidth, height: 18
-    });
-    box.append(el("div", {class: "iteration-tag", title: text}, text));
-    xAxisGroup.append(box);
-  });
   svg.append(xAxisGroup);
 
   // Axis titles
@@ -565,6 +559,20 @@ function drawHistoryPlot(seriesList, revisions) {
 
     svg.append(groupEl);
   }
+
+  // Center each label above the highest visible marker for that iteration.
+  tagged.forEach(({iteration, revisionLabels, median_ms}, i) => {
+    const x = xMap(iteration);
+    const left = i ? (x + xMap(tagged[i - 1].iteration)) / 2 : 0;
+    const right = i + 1 < tagged.length ? (x + xMap(tagged[i + 1].iteration)) / 2 : width;
+    const halfWidth = Math.max(0, Math.min(x - left, right - x) - 2);
+    const text = [...revisionLabels].join(" · ");
+    const box = svgEl("foreignObject", {
+      x: x - halfWidth, y: yMap(median_ms) - 26, width: 2 * halfWidth, height: 18, "pointer-events": "none"
+    });
+    box.append(el("div", {class: "iteration-tag", title: text}, text));
+    svg.append(box);
+  });
 }
 
 function renderPlot() {
