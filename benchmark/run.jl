@@ -16,6 +16,7 @@ Usage: julia --startup-file=no --project=benchmark benchmark/run.jl [options]
   --fft-threads N        CPU FFTW threads (default: 1)
   --measurement NAMES    end_to_end (default), igf3d.deposit, igf3d.grid_solve, igf3d.interpolate
   --samples N            Timed repetitions per measurement (default: 5)
+  --label TEXT           Optional run label (for example, a release or PR name)
   --out DIRECTORY        Destination for one new JSON file (default: Julia depot scratch)
 With no selectors, run all case/configuration pairs declared by the suite.
 """
@@ -24,7 +25,7 @@ function parse_cli(args)
     defaults = Dict("suite" => joinpath(@__DIR__, "suite.jl"),
                     "solver" => "", "case" => "", "configuration" => "",
                     "backend" => "cpu", "precision" => "Float64", "samples" => "5",
-                    "measurement" => "end_to_end", "fft-threads" => "1",
+                    "measurement" => "end_to_end", "fft-threads" => "1", "label" => "",
                     "out" => joinpath(first(DEPOT_PATH), "scratchspaces", "spacecharge-benchmarks"))
     iseven(length(args)) || error("Each option needs a value. See --help.")
     for i in 1:2:length(args)
@@ -114,6 +115,10 @@ function run_matrix(suite, opts)
     fft_threads > 0 || error("--fft-threads must be positive")
     FFTW.set_num_threads(fft_threads)
     metadata = run_metadata("cuda" in backends)
+    label = get(opts, "label", "")
+    if !isempty(label)
+        metadata = (; metadata..., label)
+    end
     measurements = NamedTuple[]
     for case_name in cases
         matched = filter(t -> case_name in t.cfg.cases, trials)

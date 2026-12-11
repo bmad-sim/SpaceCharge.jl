@@ -218,6 +218,10 @@ record the selected device, visible device count, memory and driver/runtime
 versions. Keep an external suite alongside its records. The standard suite lives
 under `benchmark/` so its changes are identified by the suite commit.
 
+Use `--label "v1.4.0"` or `--label "PR #31"` to add a human-readable
+top-level `label` string to a run. Omitting the option leaves the field absent.
+Schema version 1 uses the source and suite commits to identify the revision.
+
 Each measurement contains `case` (name and source particle count), `solver`,
 `configuration` (name and constructor settings together), `backend`, `precision`,
 `measurement` and repeated `samples_ms`. Compute medians or
