@@ -96,16 +96,16 @@ function markerShapeEl(shape, cx, cy, r, attrs = {}) {
   return svgEl("circle", {cx, cy, r, ...attrs});
 }
 
-function makeSwatchSvg(color, shape, hasLine, compact = false) {
-  const w = compact ? 12 : (hasLine ? 22 : 12);
+function makeSwatchSvg(color, shape, hasLine) {
+  const w = hasLine ? 22 : 12;
   const h = 12;
   const cx = w / 2;
   const cy = h / 2;
   const svg = svgEl("svg", {class: "legend-swatch", width: w, height: h, viewBox: `0 0 ${w} ${h}`, "aria-hidden": "true"});
-  if (hasLine && !compact) {
+  if (hasLine) {
     svg.append(svgEl("line", {x1: 1, x2: w - 1, y1: cy, y2: cy, stroke: color, "stroke-width": 2, "stroke-linecap": "round"}));
   }
-  svg.append(markerShapeEl(shape, cx, cy, compact ? 3.5 : 3.6, {fill: color, stroke: "#ffffff", "stroke-width": 1.1}));
+  svg.append(markerShapeEl(shape, cx, cy, 3.6, {fill: color, stroke: "#ffffff", "stroke-width": 1.1}));
   return svg;
 }
 
@@ -328,13 +328,6 @@ function configLabelMap(configKeys, activeSolver) {
     }
   }
   return labels;
-}
-
-function fullConfigText(key) {
-  const {name, ...settings} = JSON.parse(key);
-  const params = settingsText(settings);
-  if (name && params) return `${name} (${params})`;
-  return name || params || "Default";
 }
 
 /* ---------- Cohort & Coverage Scoring ---------- */
@@ -593,12 +586,10 @@ function hideTooltip() {
   $("tooltip").hidden = true;
 }
 
-function showTooltip(obs, series, px, py) {
+function showTooltip(obs, px, py) {
   if (selectedObsId === obs.id) return;
   const tip = $("tooltip");
   tip.replaceChildren();
-
-  tip.append(el("div", {class: "tooltip-series"}, makeSwatchSvg(series.color, series.shape, false, true), el("span", null, series.label)));
 
   const main = el("div", {class: "tooltip-main"}, formatMs(obs.median_ms));
   if (obs.samples !== undefined) {
@@ -629,22 +620,18 @@ function closePopover() {
   syncPointHighlights(null, null);
 }
 
-function openPopover(obs, series, px, py) {
+function openPopover(obs, px, py) {
   selectedObsId = obs.id;
   hideTooltip();
 
   const pop = $("point-popover");
   pop.replaceChildren();
 
-  const head = el("div", {class: "popover-head"},
-    el("div", {class: "popover-title"}, makeSwatchSvg(series.color, series.shape, false, true), el("span", null, series.label)),
-    el("button", {type: "button", class: "popover-close", "aria-label": "Close details", onclick: closePopover}, "×")
-  );
-  pop.append(head);
-
   const metric = el("div", {class: "popover-metric"}, formatMs(obs.median_ms, true));
   if (obs.samples !== undefined) metric.append(el("span", null, `${obs.samples} samples`));
-  pop.append(metric);
+  pop.append(el("div", {class: "popover-head"}, metric,
+    el("button", {type: "button", class: "popover-close", "aria-label": "Close details", onclick: closePopover}, "×")
+  ));
 
   const dl = el("dl", {class: "popover-dl"});
   const addRow = (k, valNode) => {
@@ -652,13 +639,9 @@ function openPopover(obs, series, px, py) {
   };
 
   addRow("Measured", formatUTCFull(obs.timestamp, obs.date, true));
-  if (obs.source) {
-    addRow("Commit", el("a", {href: COMMIT_BASE + obs.source, class: "mono", text: shortHash(obs.source, 9)}));
+  for (const [label, sha] of [["Commit", obs.source], ["Suite", obs.suite]]) {
+    if (sha) addRow(label, el("a", {href: COMMIT_BASE + sha, class: "mono", text: shortHash(sha, 9)}));
   }
-  const fullCfg = fullConfigText(obs.configKey);
-  if (fullCfg !== series.label) addRow("Config", fullCfg);
-  if (obs.suite) addRow("Suite", el("span", {class: "mono", text: shortHash(obs.suite, 9)}));
-  if (obs.raw) addRow("Record", el("a", {href: obs.raw, text: "Raw JSON"}));
 
   pop.append(dl);
   pop.hidden = false;
@@ -919,7 +902,7 @@ function drawHistoryPlot(rows, seriesList) {
         hoverGuide.setAttribute("x1", basePx);
         hoverGuide.setAttribute("x2", basePx);
         hoverGuide.setAttribute("visibility", "visible");
-        showTooltip(obs, s, px, py);
+        showTooltip(obs, px, py);
         if (obs.source) {
           for (const node of pointNodes) {
             const nid = Number(node.dataset.id);
@@ -937,7 +920,7 @@ function drawHistoryPlot(rows, seriesList) {
 
       const toggleSelect = () => {
         if (selectedObsId === obs.id) closePopover();
-        else openPopover(obs, s, px, py);
+        else openPopover(obs, px, py);
       };
 
       pt.addEventListener("pointerenter", onHoverIn);
@@ -962,7 +945,7 @@ function drawHistoryPlot(rows, seriesList) {
 
       groupEl.append(pt);
       pointNodes.push(pt);
-      renderedPoints.set(obs.id, {obs, series: s, px, py});
+      renderedPoints.set(obs.id, {obs, px, py});
     }
 
     svg.append(groupEl);
@@ -994,7 +977,7 @@ function renderPlot() {
   if (selectedObsId !== null) {
     const entry = renderedPoints.get(selectedObsId);
     if (entry) {
-      openPopover(entry.obs, entry.series, entry.px, entry.py);
+      openPopover(entry.obs, entry.px, entry.py);
     } else {
       closePopover();
     }

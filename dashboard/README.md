@@ -7,7 +7,7 @@ python dashboard/build.py /path/to/run-directory /tmp/spacecharge-site
 python -m http.server 8000 --bind 127.0.0.1 --directory /tmp/spacecharge-site
 ```
 
-Open `http://127.0.0.1:8000/`. Select a solver and a physical case. Each line follows one named configuration with exactly the same constructor settings. Each point is the median of one measurement's `samples_ms`, placed at its recorded UTC measurement time. Shorter runtimes indicate faster measurements. Inspect a point to find its source revision and raw record.
+Open `http://127.0.0.1:8000/`. Select a solver and a physical case. Each line follows one named configuration with exactly the same constructor settings. Each point is the median of one measurement's `samples_ms`, placed at its recorded UTC measurement time. Shorter runtimes indicate faster measurements. Select a point to open the source and benchmark-suite commits.
 
 Lines within a chart share the same suite revision, hardware and software profile, backend, precision, measurement, and physical case (including particle count). CPU histories keep Julia threads, FFTW threads and recorded affinity fixed. Pin the suite checkout while measuring successive source revisions. Open Settings to switch between matching environments.
 

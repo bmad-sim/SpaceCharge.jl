@@ -400,15 +400,6 @@ a:focus-visible {
   font-variant-numeric: tabular-nums;
 }
 
-.tooltip-series {
-  display: flex;
-  align-items: center;
-  gap: .35rem;
-  font-size: .75rem;
-  color: #d6e4e6;
-  margin-bottom: .16rem;
-}
-
 .tooltip-main {
   font-weight: 650;
   font-size: .84rem;
@@ -455,16 +446,6 @@ a:focus-visible {
   margin-bottom: .35rem;
 }
 
-.popover-title {
-  display: inline-flex;
-  align-items: center;
-  gap: .38rem;
-  font-weight: 650;
-  color: var(--ink);
-  min-width: 0;
-  overflow-wrap: anywhere;
-}
-
 .popover-close {
   appearance: none;
   border: 0;
@@ -487,7 +468,6 @@ a:focus-visible {
   font-size: .95rem;
   font-weight: 700;
   color: var(--ink);
-  margin-bottom: .5rem;
 }
 
 .popover-metric span {
