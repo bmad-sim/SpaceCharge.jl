@@ -2,8 +2,6 @@
 
 const SVG_NS = "http://www.w3.org/2000/svg";
 const COMMIT_BASE = "https://github.com/bmad-sim/SpaceCharge.jl/commit/";
-const MONTH_SHORT = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
-
 const PALETTE = [
   "#0b6e66", // deep teal
   "#c2571a", // burnt orange
@@ -17,17 +15,13 @@ const PALETTE = [
 
 const SHAPES = ["circle", "square", "diamond", "triangle-up", "triangle-down", "hexagon"];
 
-const FILTER_ORDER = ["solver", "caseKey", "suite", "backend", "machineKey", "precision", "measurement"];
-
 const $ = id => document.getElementById(id);
 const numShort = new Intl.NumberFormat("en", {maximumSignificantDigits: 4});
 const numExact = new Intl.NumberFormat("en", {maximumSignificantDigits: 5});
 
-const choices = new Map();
-const explicitChoices = new Set();
-
+const selection = {};
+const iterations = new Map();
 let observations = [];
-let settingsOpen = false;
 let selectedObsId = null;
 let lastPlotState = null;
 let renderedPoints = new Map();
@@ -134,329 +128,92 @@ function formatMs(val, exact = false) {
   return (exact ? numExact : numShort).format(val) + " ms";
 }
 
-function formatCompactCount(n) {
-  if (!Number.isFinite(n)) return String(n);
-  if (Math.abs(n) >= 1e6 && n % 1e6 === 0) return (n / 1e6) + "M";
-  if (Math.abs(n) >= 1e3 && n % 1e3 === 0) return (n / 1e3) + "k";
-  return n.toLocaleString("en");
-}
-
 function formatTickValue(value) {
   return numShort.format(value);
 }
 
-function pad2(n) {
-  return n < 10 ? "0" + n : String(n);
-}
-
-function formatUTCFull(ts, fallbackStr, withSeconds = false) {
-  if (!Number.isFinite(ts)) return fallbackStr || "Unknown";
-  const d = new Date(ts);
-  const date = `${d.getUTCFullYear()}-${pad2(d.getUTCMonth() + 1)}-${pad2(d.getUTCDate())}`;
-  const time = withSeconds
-    ? `${pad2(d.getUTCHours())}:${pad2(d.getUTCMinutes())}:${pad2(d.getUTCSeconds())}`
-    : `${pad2(d.getUTCHours())}:${pad2(d.getUTCMinutes())}`;
-  return `${date} ${time} UTC`;
-}
-
-function formatUTCShortDate(ts, includeYear = true) {
-  const d = new Date(ts);
-  const md = `${MONTH_SHORT[d.getUTCMonth()]} ${d.getUTCDate()}`;
-  return includeYear ? `${md}, ${d.getUTCFullYear()}` : md;
-}
-
-function formatUTCMonth(ts) {
-  const d = new Date(ts);
-  return `${MONTH_SHORT[d.getUTCMonth()]} ${d.getUTCFullYear()}`;
-}
-
-function settingsText(settings) {
-  return Object.entries(settings).map(([k, v]) => k + "=" + JSON.stringify(v)).join(", ");
-}
-
-/* ---------- Data Normalization ---------- */
-
+// The dataset is in acceptance order. Number each observed source revision once per suite.
 function rowsFrom(runs) {
-  let obsId = 0;
-  return runs.flatMap(run => (run.measurements || []).map(m => {
-    const machine = {...(run.machine || {})};
-    const software = {...(run.software || {})};
-    if (run.reference_system) machine.name = run.reference_system;
-    if (m.backend === "CPU") {
-      delete machine.gpu;
-      delete software.cuda;
-    }
-    const parsedTime = Date.parse(run.measured_at_utc);
-    return {
-      ...m,
-      id: obsId++,
-      machineKey: canonicalJson({machine, software}),
-      caseKey: canonicalJson(m.case || {}),
-      configKey: canonicalJson(m.configuration || {}),
-      suite: run.suite_commit || "",
-      source: run.source_commit || "",
-      date: run.measured_at_utc || "",
-      timestamp: Number.isFinite(parsedTime) ? parsedTime : null,
-      raw: run.raw || ""
-    };
-  }));
-}
-
-/* ---------- Human-Readable Disambiguated Labels ---------- */
-
-function disambiguate(values, primaryFn, detailFns = []) {
-  const labels = new Map(values.map(v => [v, primaryFn(v)]));
-  for (const detailFn of detailFns) {
-    const groups = new Map();
-    for (const v of values) {
-      const label = labels.get(v);
-      if (!groups.has(label)) groups.set(label, []);
-      groups.get(label).push(v);
-    }
-    for (const group of groups.values()) {
-      if (group.length < 2) continue;
-      const details = group.map(v => detailFn(v));
-      if (new Set(details).size > 1) {
-        group.forEach((v, i) => {
-          if (details[i]) labels.set(v, labels.get(v) + " · " + details[i]);
-        });
+  const local = !$("preview-label").hidden;
+  const rows = [];
+  for (const run of runs) {
+    if (!local && run.reference_system !== "NERSC Perlmutter") continue;
+    if (run.machine.threads !== 1 || run.machine.fft_threads !== 1) continue;
+    for (const m of run.measurements) {
+      if (m.measurement !== "end_to_end") continue;
+      const machine = {...run.machine, name: run.reference_system || run.machine.name};
+      const software = {...run.software};
+      if (m.backend === "CPU") {
+        delete machine.gpu;
+        delete software.cuda;
       }
-    }
-  }
-  const finalGroups = new Map();
-  for (const v of values) {
-    const label = labels.get(v);
-    if (!finalGroups.has(label)) finalGroups.set(label, []);
-    finalGroups.get(label).push(v);
-  }
-  for (const group of finalGroups.values()) {
-    if (group.length < 2) continue;
-    group.forEach((v, i) => labels.set(v, `${labels.get(v)} (${i + 1})`));
-  }
-  return labels;
-}
-
-function shortCpu(cpu) {
-  if (!cpu) return "";
-  return cpu.replace(/\(R\)|\(TM\)|Processor|CPU|@.*$/gi, "").replace(/\s+/g, " ").trim();
-}
-
-function machineLabelMap(keys) {
-  const parsed = new Map(keys.map(k => [k, JSON.parse(k)]));
-  return disambiguate(
-    keys,
-    k => {
-      const {machine, software} = parsed.get(k);
-      const parts = [machine.name || "System"];
-      if (machine.threads !== undefined || machine.fft_threads !== undefined) {
-        parts.push(machine.threads === machine.fft_threads && machine.threads !== undefined
-          ? machine.threads + "t"
-          : `${machine.threads ?? "?"}/${machine.fft_threads ?? "?"}t`);
-      }
-      if (machine.gpu?.model) parts.push(machine.gpu.model);
-      if (software.julia) parts.push("Julia " + software.julia);
-      return parts.join(" · ");
-    },
-    [
-      k => shortCpu(parsed.get(k).machine.cpu),
-      k => parsed.get(k).software.cuda?.runtime ? "CUDA " + parsed.get(k).software.cuda.runtime : "",
-      k => parsed.get(k).machine.cpu_allowed_list ? "CPUs " + parsed.get(k).machine.cpu_allowed_list : ""
-    ]
-  );
-}
-
-function suiteLabelMap(suiteValues, rows) {
-  const stats = new Map();
-  for (const s of suiteValues) {
-    const subset = rows.filter(r => r.suite === s);
-    const maxTs = Math.max(0, ...subset.map(r => r.timestamp ?? 0));
-    const runs = new Set(subset.map(r => r.raw || r.date)).size;
-    stats.set(s, {maxTs, runs});
-  }
-  const ordered = [...suiteValues].sort((a, b) => stats.get(b).maxTs - stats.get(a).maxTs || b.localeCompare(a));
-  const labels = disambiguate(
-    ordered,
-    s => {
-      const {maxTs, runs} = stats.get(s);
-      const dateStr = maxTs > 0 ? formatUTCMonth(maxTs) : "Suite";
-      const prefix = ordered.length > 1 && s === ordered[0] ? "Latest · " : "";
-      return `${prefix}${dateStr} (${runs} ${runs === 1 ? "run" : "runs"})`;
-    },
-    [
-      s => {
-        const {maxTs} = stats.get(s);
-        return maxTs > 0 ? formatUTCShortDate(maxTs, true) : "";
-      }
-    ]
-  );
-  return {ordered, labels};
-}
-
-function caseLabel(key) {
-  const {name = "Case", npart, ...rest} = JSON.parse(key);
-  let base = name;
-  if (npart !== undefined && npart !== null) {
-    const compact = formatCompactCount(npart);
-    const hasCount = typeof name === "string" && (
-      name.toLowerCase().includes(compact.toLowerCase()) || name.includes(String(npart))
-    );
-    base = hasCount ? name : `${name} (${compact})`;
-  }
-  const extra = settingsText(rest);
-  return extra ? `${base} · ${extra}` : base;
-}
-
-function configLabelMap(configKeys, activeSolver) {
-  const parsed = new Map(configKeys.map(k => [k, JSON.parse(k)]));
-  const labels = new Map();
-  const groups = new Map();
-  for (const [key, {name, ...settings}] of parsed) {
-    const base = name && name !== activeSolver ? name : settingsText(settings) || name || "Default";
-    if (!groups.has(base)) groups.set(base, []);
-    groups.get(base).push(key);
-  }
-  for (const [base, keys] of groups) {
-    const fields = [...new Set(keys.flatMap(k => Object.keys(parsed.get(k))))].sort()
-      .filter(field => new Set(keys.map(k => JSON.stringify(parsed.get(k)[field]))).size > 1);
-    for (const key of keys) {
-      const suffix = fields.map(field => {
-        const v = parsed.get(key)[field];
-        if (field === "grid_size" && Array.isArray(v)) return v.join("×");
-        return field + "=" + (v === undefined ? "—" : JSON.stringify(v));
+      const device = m.backend === "CPU" ? "CPU" : (local ? "GPU" : "A100");
+      const suite = run.suite_commit;
+      if (!iterations.has(suite)) iterations.set(suite, new Map());
+      const revisions = iterations.get(suite);
+      if (!revisions.has(run.source_commit)) revisions.set(run.source_commit, revisions.size + 1);
+      rows.push({
+        ...m, id: rows.length, suite, source: run.source_commit, date: run.measured_at_utc,
+        iteration: revisions.get(run.source_commit), profile: device + " · " + m.precision,
+        environment: canonicalJson({machine, software}), caseKey: canonicalJson(m.case),
+        configKey: canonicalJson(m.configuration)
       });
-      labels.set(key, [base, ...suffix].join(" · "));
     }
   }
-  return labels;
+  return rows;
 }
 
-/* ---------- Cohort & Coverage Scoring ---------- */
-
-function compareTuples(a, b) {
-  for (let i = 0; i < Math.min(a.length, b.length); i++) {
-    if (a[i] !== b[i]) return a[i] - b[i];
+function renderTabs(solvers) {
+  const tabs = $("solver-tabs");
+  tabs.replaceChildren();
+  if (solvers.length === 1) {
+    tabs.removeAttribute("role");
+    tabs.append(el("strong", {id: "only-solver"}, solvers[0]));
+    $("solver-panel").setAttribute("role", "region");
+    $("solver-panel").setAttribute("aria-labelledby", "only-solver");
+    return;
   }
-  return 0;
-}
-
-function chartCoverageScore(group) {
-  const configs = new Map();
-  for (const row of group) {
-    if (!configs.has(row.configKey)) configs.set(row.configKey, {sources: new Set(), times: new Set()});
-    const config = configs.get(row.configKey);
-    config.sources.add(row.source);
-    config.times.add(row.date);
-  }
-  const observed = [...configs.values()];
-  return [
-    Math.max(...observed.map(config => config.sources.size)),
-    observed.filter(config => config.times.size > 1).length,
-    configs.size,
-    group.length,
-    Math.max(...group.map(row => row.timestamp ?? 0))
-  ];
-}
-
-function bestChartIn(rows) {
-  const groups = new Map();
-  for (const r of rows) {
-    const key = [r.suite, r.backend, r.machineKey, r.precision, r.measurement, r.solver, r.caseKey].join("\0");
-    if (!groups.has(key)) groups.set(key, []);
-    groups.get(key).push(r);
-  }
-  let best = null;
-  let bestScore = null;
-  for (const group of groups.values()) {
-    const score = chartCoverageScore(group);
-    if (!bestScore || compareTuples(score, bestScore) > 0) {
-      bestScore = score;
-      best = group[0];
-    }
-  }
-  return {sample: best, score: bestScore || [0]};
-}
-
-function applySeed(sample) {
-  if (!sample) return;
-  for (const k of FILTER_ORDER) {
-    if (sample[k] !== undefined && sample[k] !== null) choices.set(k, sample[k]);
-  }
-}
-
-/* ---------- Control Filtering ---------- */
-
-function pickValue(key, options, scoreOptionFn) {
-  const saved = choices.get(key);
-  if (saved !== undefined && options.includes(saved)) return saved;
-  if (saved !== undefined) explicitChoices.delete(key);
-
-  let chosen = options[0];
-  if (scoreOptionFn && options.length > 1) {
-    let bestScore = null;
-    for (const opt of options) {
-      const sc = scoreOptionFn(opt);
-      if (!bestScore || compareTuples(sc, bestScore) > 0) {
-        bestScore = sc;
-        chosen = opt;
+  solvers.forEach((solver, index) => {
+    const active = solver === selection.solver;
+    const tab = el("button", {id: "solver-" + index, role: "tab", type: "button",
+      "aria-controls": "solver-panel", "aria-selected": active, tabindex: active ? 0 : -1}, solver);
+    const activate = value => {
+      selection.solver = value;
+      render();
+      tabs.querySelector('[aria-selected="true"]').focus();
+    };
+    tab.onclick = () => activate(solver);
+    tab.onkeydown = event => {
+      const next = {ArrowLeft: (index + solvers.length - 1) % solvers.length,
+        ArrowRight: (index + 1) % solvers.length, Home: 0, End: solvers.length - 1}[event.key];
+      if (next !== undefined) {
+        event.preventDefault();
+        activate(solvers[next]);
       }
-    }
-  }
-  choices.set(key, chosen);
-  return chosen;
-}
-
-function addSelectControl(container, key, labelText, options, formatFn, selectedValue) {
-  const selectEl = el("select", {id: "ctrl-" + key});
-  for (const value of options) {
-    const opt = document.createElement("option");
-    opt.value = value;
-    opt.textContent = formatFn(value);
-    selectEl.add(opt);
-  }
-  selectEl.value = selectedValue;
-  selectEl.addEventListener("change", () => {
-    choices.set(key, selectEl.value);
-    explicitChoices.add(key);
-    for (const field of FILTER_ORDER.slice(FILTER_ORDER.indexOf(key) + 1)) {
-      if (!explicitChoices.has(field)) choices.delete(field);
-    }
-    closePopover();
-    render();
-    const focused = $("ctrl-" + key);
-    if (focused) focused.focus();
+    };
+    tabs.append(tab);
+    if (active) $("solver-panel").setAttribute("aria-labelledby", tab.id);
   });
-  container.append(el("label", {class: "field"}, el("span", null, labelText), selectEl));
 }
 
-function filterStep(rows, field, opts = {}) {
-  const {
-    label = field,
-    placement = "cohort-if-multi", // "primary" | "cohort-if-multi"
-    orderFn = null,
-    labelMap = null,
-    formatFn = String
-  } = opts;
-
-  let options = [...new Set(rows.map(r => r[field]))];
-  options = orderFn
-    ? orderFn(options)
-    : options.sort((a, b) => String(a).localeCompare(String(b), "en", {numeric: true}));
-  if (!options.length) return {rows: [], value: null};
-
-  const value = pickValue(field, options, opt => bestChartIn(rows.filter(r => r[field] === opt)).score);
-  const filtered = rows.filter(r => r[field] === value);
-  const fmt = labelMap ? (v => labelMap.get(v) ?? formatFn(v)) : formatFn;
-
-  if (placement === "primary") {
-    addSelectControl($("primary-controls"), field, label, options, fmt, value);
-  } else if (placement === "cohort-if-multi" && options.length > 1) {
-    addSelectControl($("cohort-controls"), field, label, options, fmt, value);
+function choose(key, label, values) {
+  if (!values.includes(selection[key])) selection[key] = values[0];
+  const value = selection[key];
+  if (values.length === 1) {
+    $("primary-controls").append(el("span", {class: "fixed-value"}, value));
+    return value;
   }
-
-  return {rows: filtered, value};
+  const select = el("select", {id: "ctrl-" + key, "aria-label": label});
+  for (const option of values) select.add(new Option(option, option));
+  select.value = value;
+  select.onchange = () => {
+    selection[key] = select.value;
+    render();
+    $("ctrl-" + key)?.focus();
+  };
+  $("primary-controls").append(el("label", {class: "field"}, select));
+  return value;
 }
-
-/* ---------- Axis Scales & Ticks ---------- */
 
 function niceStep(rawStep) {
   if (!Number.isFinite(rawStep) || rawStep <= 0) return 1;
@@ -486,75 +243,6 @@ function computeLinearTicks(minVal, maxVal, targetCount = 5) {
   }
   return {min: niceMin, max: niceMax, ticks, step};
 }
-
-function computeTimeTicks(tMin, tMax, maxTicks) {
-  const span = tMax - tMin;
-  const dMin = new Date(tMin);
-  const dMax = new Date(tMax);
-  const sameYear = dMin.getUTCFullYear() === dMax.getUTCFullYear();
-  const sameDay = sameYear && dMin.getUTCMonth() === dMax.getUTCMonth() && dMin.getUTCDate() === dMax.getUTCDate();
-
-  const fixedSteps = [
-    {ms: 1e3, kind: "sec"}, {ms: 5e3, kind: "sec"}, {ms: 15e3, kind: "sec"}, {ms: 30e3, kind: "sec"},
-    {ms: 60e3, kind: "min"}, {ms: 5 * 60e3, kind: "min"}, {ms: 15 * 60e3, kind: "min"}, {ms: 30 * 60e3, kind: "min"},
-    {ms: 3600e3, kind: "hour"}, {ms: 2 * 3600e3, kind: "hour"}, {ms: 3 * 3600e3, kind: "hour"},
-    {ms: 6 * 3600e3, kind: "hour"}, {ms: 12 * 3600e3, kind: "hour"},
-    {ms: 86400e3, kind: "day"}, {ms: 2 * 86400e3, kind: "day"}, {ms: 5 * 86400e3, kind: "day"},
-    {ms: 7 * 86400e3, kind: "day"}, {ms: 14 * 86400e3, kind: "day"}
-  ];
-
-  const targetStep = span / Math.max(2, maxTicks);
-  const ticks = [];
-  let chosenKind = "day";
-
-  const chosenFixed = fixedSteps.find(s => s.ms >= targetStep);
-  if (chosenFixed) {
-    chosenKind = chosenFixed.kind;
-    const step = chosenFixed.ms;
-    const first = Math.ceil(tMin / step) * step;
-    for (let t = first; t <= tMax; t += step) ticks.push(t);
-  } else {
-    const approxMonths = targetStep / (30.4375 * 86400e3);
-    const monthStep = approxMonths <= 1 ? 1 : approxMonths <= 2 ? 2 : approxMonths <= 3 ? 3 : approxMonths <= 6 ? 6 : 12;
-    chosenKind = monthStep >= 12 ? "year" : "month";
-    let y = dMin.getUTCFullYear();
-    let m = Math.floor(dMin.getUTCMonth() / monthStep) * monthStep;
-    while (true) {
-      const t = Date.UTC(y, m, 1);
-      if (t > tMax) break;
-      if (t >= tMin) ticks.push(t);
-      m += monthStep;
-      while (m >= 12) { m -= 12; y += 1; }
-    }
-  }
-
-  if (ticks.length < 2) {
-    ticks.length = 0;
-    ticks.push(tMin, tMax);
-  }
-
-  const formatTick = t => {
-    const d = new Date(t);
-    if (sameDay) {
-      const hh = pad2(d.getUTCHours());
-      const mm = pad2(d.getUTCMinutes());
-      return chosenKind === "sec" ? `${hh}:${mm}:${pad2(d.getUTCSeconds())}` : `${hh}:${mm}`;
-    }
-    if (chosenKind === "sec" || chosenKind === "min" || chosenKind === "hour") {
-      return `${MONTH_SHORT[d.getUTCMonth()]} ${d.getUTCDate()} ${pad2(d.getUTCHours())}:${pad2(d.getUTCMinutes())}`;
-    }
-    if (chosenKind === "day") return formatUTCShortDate(t, !sameYear);
-    if (chosenKind === "month") return sameYear ? MONTH_SHORT[d.getUTCMonth()] : formatUTCMonth(t);
-    return String(d.getUTCFullYear());
-  };
-
-  return {
-    ticks: ticks.map(t => ({value: t, label: formatTick(t)})),
-    axisTitle: sameDay ? `Measured time (UTC · ${formatUTCShortDate(tMin, true)})` : "Measured time (UTC)"
-  };
-}
-
-/* ---------- Tooltip & Dismissible Point Popover ---------- */
 
 function stageCoords(px, py) {
   const stageRect = $("plot-stage").getBoundingClientRect();
@@ -591,15 +279,8 @@ function showTooltip(obs, px, py) {
   const tip = $("tooltip");
   tip.replaceChildren();
 
-  const main = el("div", {class: "tooltip-main"}, formatMs(obs.median_ms));
-  if (obs.samples !== undefined) {
-    main.append(el("span", {class: "tooltip-samples"}, `${obs.samples} samples`));
-  }
-  tip.append(main);
-  tip.append(el("div", {class: "tooltip-meta"}, formatUTCFull(obs.timestamp, obs.date, false)));
-  if (obs.source) {
-    tip.append(el("div", {class: "tooltip-meta"}, "Commit ", el("span", {class: "tooltip-mono"}, shortHash(obs.source, 9))));
-  }
+  tip.append(el("div", {class: "tooltip-main"}, formatMs(obs.median_ms)));
+  tip.append(el("div", {class: "tooltip-meta"}, "Iteration " + obs.iteration));
 
   tip.hidden = false;
   positionOverlay(tip, px, py, 14);
@@ -628,7 +309,7 @@ function openPopover(obs, px, py) {
   pop.replaceChildren();
 
   const metric = el("div", {class: "popover-metric"}, formatMs(obs.median_ms, true));
-  if (obs.samples !== undefined) metric.append(el("span", null, `${obs.samples} samples`));
+
   pop.append(el("div", {class: "popover-head"}, metric,
     el("button", {type: "button", class: "popover-close", "aria-label": "Close details", onclick: closePopover}, "×")
   ));
@@ -638,7 +319,11 @@ function openPopover(obs, px, py) {
     dl.append(el("dt", null, k), el("dd", null, valNode));
   };
 
-  addRow("Measured", formatUTCFull(obs.timestamp, obs.date, true));
+  addRow("Iteration", String(obs.iteration));
+  for (const run of obs.repeats) {
+    const time = run.date.replace("T", " ").replace(/Z$/, " UTC");
+    addRow("Measured", obs.repeats.length > 1 ? time + " · " + formatMs(run.median_ms) : time);
+  }
   for (const [label, sha] of [["Commit", obs.source], ["Suite", obs.suite]]) {
     if (sha) addRow(label, el("a", {href: COMMIT_BASE + sha, class: "mono", text: shortHash(sha, 9)}));
   }
@@ -678,51 +363,27 @@ function renderLegend(seriesList) {
   });
 }
 
-function buildSeriesList(rows, activeSolver) {
-  const byConfig = new Map();
-  for (const r of rows) {
-    if (!byConfig.has(r.configKey)) byConfig.set(r.configKey, []);
-    byConfig.get(r.configKey).push(r);
-  }
-  const keys = [...byConfig.keys()];
-  const labels = configLabelMap(keys, activeSolver);
-  keys.sort((a, b) => labels.get(a).localeCompare(labels.get(b), "en", {numeric: true}));
-
-  const allHaveTime = rows.every(r => r.timestamp !== null);
-  const dateOrder = allHaveTime ? null : [...new Set(rows.map(r => r.date))].sort();
-
-  return keys.map((key, idx) => {
-    const list = byConfig.get(key).sort((a, b) => {
-      if (a.timestamp !== null && b.timestamp !== null && a.timestamp !== b.timestamp) return a.timestamp - b.timestamp;
-      return a.date.localeCompare(b.date) || a.raw.localeCompare(b.raw) || a.id - b.id;
-    });
-
-    const bucketMap = new Map();
-    for (const r of list) {
-      const xKey = allHaveTime ? String(r.timestamp) : r.date;
-      const xVal = allHaveTime ? r.timestamp : dateOrder.indexOf(r.date);
-      if (!bucketMap.has(xKey)) bucketMap.set(xKey, {xKey, xVal, rows: []});
-      bucketMap.get(xKey).rows.push(r);
+function buildSeriesList(rows) {
+  // A reused name with changed constructor settings starts a separate history.
+  const latestConfig = new Map(rows.map(r => [r.configuration.name, r.configKey]));
+  return [...latestConfig.keys()].sort().map((label, index) => {
+    const byRevision = new Map();
+    for (const row of rows) {
+      if (row.configKey !== latestConfig.get(label)) continue;
+      if (!byRevision.has(row.source)) byRevision.set(row.source, []);
+      byRevision.get(row.source).push(row);
     }
-    const xGroups = [...bucketMap.values()].map(g => {
-      const ys = g.rows.map(r => r.median_ms);
-      return {...g, medianY: medianOf(ys), minY: Math.min(...ys), maxY: Math.max(...ys)};
-    });
-
-    return {
-      key,
-      index: idx,
-      label: labels.get(key),
-      color: PALETTE[idx % PALETTE.length],
-      shape: SHAPES[idx % SHAPES.length],
-      rows: list,
-      xGroups,
-      hasLine: xGroups.length >= 2
-    };
+    const points = [...byRevision.values()].map(repeats => ({
+      ...repeats[0], repeats,
+      median_ms: medianOf(repeats.map(r => r.median_ms))
+    })).sort((a, b) => a.iteration - b.iteration);
+    return {label, index, points, color: PALETTE[index % PALETTE.length],
+      shape: SHAPES[index % SHAPES.length],
+      hasLine: points.some((p, i) => i > 0 && p.iteration === points[i - 1].iteration + 1)};
   });
 }
 
-function drawHistoryPlot(rows, seriesList) {
+function drawHistoryPlot(seriesList, count) {
   const svg = $("plot-svg");
   const stage = $("plot-stage");
   svg.replaceChildren();
@@ -731,12 +392,7 @@ function drawHistoryPlot(rows, seriesList) {
   const width = Math.max(320, Math.round(stage.clientWidth - 16) || 760);
   const height = Math.round(Math.max(320, Math.min(440, width * 0.46)));
 
-  const allHaveTime = rows.every(r => r.timestamp !== null);
-  const allX = allHaveTime
-    ? [...new Set(rows.map(r => r.timestamp))].sort((a, b) => a - b)
-    : [...new Set(rows.map(r => r.date))].sort();
-
-  const allY = rows.map(r => r.median_ms);
+  const allY = seriesList.flatMap(s => s.points.map(p => p.median_ms));
   const ySpec = computeLinearTicks(Math.min(...allY), Math.max(...allY), 5);
   const yTickLabels = ySpec.ticks.map(formatTickValue);
   const maxYChars = Math.max(3, ...yTickLabels.map(s => s.length));
@@ -756,29 +412,13 @@ function drawHistoryPlot(rows, seriesList) {
 
   const yMap = v => margin.top + plotH * (1 - (v - ySpec.min) / (ySpec.max - ySpec.min || 1));
 
-  let xMap;
-  let xTicks = [];
-  let xAxisTitle = "Measured time (UTC)";
-
-  if (allX.length === 1) {
-    xMap = () => margin.left + plotW / 2;
-    const label = allHaveTime ? formatUTCFull(allX[0], rows[0].date, false) : (allX[0] || "Run");
-    xTicks = [{pos: margin.left + plotW / 2, label}];
-  } else if (allHaveTime) {
-    const tMin = allX[0];
-    const tMax = allX[allX.length - 1];
-    const padX = Math.min(28, plotW * 0.05);
-    xMap = t => margin.left + padX + ((t - tMin) / (tMax - tMin || 1)) * (plotW - 2 * padX);
-    const maxTicks = Math.max(2, Math.min(7, Math.floor((plotW - 2 * padX) / 108)));
-    const timeSpec = computeTimeTicks(tMin, tMax, maxTicks);
-    xTicks = timeSpec.ticks.map(t => ({pos: xMap(t.value), label: t.label}));
-    xAxisTitle = timeSpec.axisTitle;
-  } else {
-    const padX = Math.min(40, plotW * 0.07);
-    xMap = idx => margin.left + padX + (idx / (allX.length - 1)) * (plotW - 2 * padX);
-    const step = Math.max(1, Math.ceil(allX.length / Math.max(2, Math.floor(plotW / 110))));
-    xTicks = allX.map((d, i) => ({pos: xMap(i), label: d})).filter((_, i) => i % step === 0 || i === allX.length - 1);
-  }
+  const padX = Math.min(28, plotW * 0.05);
+  const xMap = k => count === 1 ? margin.left + plotW / 2
+    : margin.left + padX + (k - 1) * (plotW - 2 * padX) / (count - 1);
+  const stride = Math.max(1, Math.ceil(count / Math.max(2, Math.floor(plotW / 55))));
+  const xTicks = [];
+  for (let k = 1; k <= count; k += stride) xTicks.push({pos: xMap(k), label: String(k)});
+  if ((count - 1) % stride) xTicks.push({pos: xMap(count), label: String(count)});
 
   // Horizontal grid & Y axis
   const gridGroup = svgEl("g");
@@ -805,7 +445,7 @@ function drawHistoryPlot(rows, seriesList) {
   svg.append(xAxisGroup);
 
   // Axis titles
-  svg.append(svgEl("text", {class: "axis-title", x: margin.left + plotW / 2, y: height - 10, "text-anchor": "middle"}, xAxisTitle));
+  svg.append(svgEl("text", {class: "axis-title", x: margin.left + plotW / 2, y: height - 10, "text-anchor": "middle"}, "Iteration"));
   svg.append(svgEl("text", {
     class: "axis-title",
     x: 15,
@@ -823,73 +463,24 @@ function drawHistoryPlot(rows, seriesList) {
   });
   svg.append(hoverGuide);
 
-  // Compute point positions and resolve exact X/Y overlaps gently across all series
-  const allPlaced = [];
-  for (const s of seriesList) {
-    for (const g of s.xGroups) {
-      g.px = xMap(g.xVal);
-      g.pyMedian = yMap(g.medianY);
-      for (const r of g.rows) {
-        allPlaced.push({obs: r, series: s, basePx: g.px, px: g.px, py: yMap(r.median_ms), xKey: g.xKey});
-      }
-    }
-  }
-
-  const byXBucket = new Map();
-  for (const p of allPlaced) {
-    if (!byXBucket.has(p.xKey)) byXBucket.set(p.xKey, []);
-    byXBucket.get(p.xKey).push(p);
-  }
-  for (const bucket of byXBucket.values()) {
-    if (bucket.length < 2) continue;
-    bucket.sort((a, b) => a.py - b.py || a.series.index - b.series.index || a.obs.id - b.obs.id);
-    let start = 0;
-    while (start < bucket.length) {
-      let end = start + 1;
-      while (end < bucket.length && Math.abs(bucket[end].py - bucket[start].py) < 5) end++;
-      const k = end - start;
-      if (k > 1) {
-        const spread = Math.min(5.5, 22 / (k - 1));
-        for (let i = 0; i < k; i++) {
-          bucket[start + i].px = bucket[start + i].basePx + (i - (k - 1) / 2) * spread;
-        }
-      }
-      start = end;
-    }
-  }
-
-  // Draw series lines, repeat whiskers, and markers
   const pointNodes = [];
-  const placedBySeries = new Map(seriesList.map(s => [s.index, []]));
-  for (const p of allPlaced) placedBySeries.get(p.series.index).push(p);
-
   for (const s of seriesList) {
     const groupEl = svgEl("g", {class: "series-group", "data-series": s.index});
-
-    if (s.hasLine) {
-      const pts = s.xGroups.map(g => `${g.px.toFixed(2)},${g.pyMedian.toFixed(2)}`).join(" ");
-      groupEl.append(svgEl("polyline", {class: "series-line", stroke: s.color, points: pts}));
-    }
-
-    for (const g of s.xGroups) {
-      if (g.rows.length > 1 && g.maxY > g.minY) {
-        groupEl.append(svgEl("line", {
-          class: "spread-whisker",
-          stroke: s.color,
-          x1: g.px, x2: g.px,
-          y1: yMap(g.maxY), y2: yMap(g.minY)
-        }));
+    for (const [i, obs] of s.points.entries()) {
+      const px = xMap(obs.iteration);
+      const py = yMap(obs.median_ms);
+      const previous = s.points[i - 1];
+      if (previous && previous.iteration === obs.iteration - 1) {
+        groupEl.append(svgEl("line", {class: "series-line", stroke: s.color,
+          x1: xMap(previous.iteration), y1: yMap(previous.median_ms), x2: px, y2: py}));
       }
-    }
-
-    for (const p of placedBySeries.get(s.index)) {
-      const {obs, px, py, basePx} = p;
-      const aria = `${s.label}: ${formatMs(obs.median_ms)}, ${formatUTCFull(obs.timestamp, obs.date, false)}${obs.source ? ", commit " + shortHash(obs.source, 9) : ""}`;
+      const aria = s.label + ", iteration " + obs.iteration + ", " + formatMs(obs.median_ms);
       const pt = svgEl("g", {
         class: "obs-point",
         tabindex: "0",
         role: "button",
         "aria-label": aria,
+        "data-iteration": obs.iteration,
         "data-id": obs.id,
         "data-source": obs.source
       });
@@ -899,8 +490,8 @@ function drawHistoryPlot(rows, seriesList) {
       pt.append(markerShapeEl(s.shape, px, py, 4.3, {class: "obs-mark", fill: s.color}));
 
       const onHoverIn = () => {
-        hoverGuide.setAttribute("x1", basePx);
-        hoverGuide.setAttribute("x2", basePx);
+        hoverGuide.setAttribute("x1", px);
+        hoverGuide.setAttribute("x2", px);
         hoverGuide.setAttribute("visibility", "visible");
         showTooltip(obs, px, py);
         if (obs.source) {
@@ -954,25 +545,10 @@ function drawHistoryPlot(rows, seriesList) {
 
 function renderPlot() {
   if (!lastPlotState) return;
-  const {rows, seriesList} = lastPlotState;
-  const svg = $("plot-svg");
-  const empty = $("empty-state");
+  const {seriesList, count} = lastPlotState;
   hideTooltip();
-
-  if (!rows.length) {
-    svg.replaceChildren();
-    svg.hidden = true;
-    $("legend").replaceChildren();
-    empty.hidden = false;
-    empty.textContent = "No observations available for this selection.";
-    closePopover();
-    return;
-  }
-
-  svg.hidden = false;
-  empty.hidden = true;
-  renderLegend(seriesList);
-  drawHistoryPlot(rows, seriesList);
+  renderLegend(seriesList.length > 1 ? seriesList : []);
+  drawHistoryPlot(seriesList, count);
 
   if (selectedObsId !== null) {
     const entry = renderedPoints.get(selectedObsId);
@@ -986,68 +562,32 @@ function renderPlot() {
 
 /* ---------- Main Render Pipeline ---------- */
 
-function renderCohortMeta(sample, envLabel) {
-  const meta = $("cohort-meta");
-  meta.replaceChildren();
-  if (!sample) return;
-  const items = [
-    ["Backend", sample.backend],
-    ["Precision", sample.precision],
-    ["Measurement", sample.measurement],
-    ["System", envLabel]
-  ];
-  if (sample.suite) items.push(["Suite", shortHash(sample.suite, 9), true]);
-  for (const [k, v, isMono] of items) {
-    if (!v) continue;
-    meta.append(el("div", {class: "cohort-meta-item"},
-      el("dt", null, k),
-      el("dd", isMono ? {class: "mono"} : null, v)
-    ));
-  }
-}
-
 function render() {
+  closePopover();
+  const solvers = [...new Set(observations.map(r => r.solver))].sort();
+  if (!selection.solver) selection.solver = solvers.includes("IGF3D") ? "IGF3D" : solvers[0];
+  renderTabs(solvers);
   $("primary-controls").replaceChildren();
-  $("cohort-controls").replaceChildren();
 
-  // At most two direct controls: Solver and Case
-  const solverRes = filterStep(observations, "solver", {label: "Solver", placement: "primary"});
-  let rows = solverRes.rows;
+  let rows = observations.filter(r => r.solver === selection.solver);
+  const cases = [...new Set(rows.map(r => r.case.name))];
+  const caseName = choose("case", "Case", cases);
+  rows = rows.filter(r => r.case.name === caseName);
+  const profiles = [...new Set(rows.map(r => r.profile))].sort((a, b) =>
+    Number(b.startsWith("CPU")) - Number(a.startsWith("CPU")) ||
+    Number(b.endsWith("Float64")) - Number(a.endsWith("Float64")) || a.localeCompare(b));
+  const profile = choose("profile", "Execution profile", profiles);
+  rows = rows.filter(r => r.profile === profile);
 
-  const caseRes = filterStep(rows, "caseKey", {label: "Case", placement: "primary", formatFn: caseLabel});
-  rows = caseRes.rows;
-
-  // Matched cohort filters (all live inside Settings when >1 option exists)
-  const suiteVals = [...new Set(rows.map(r => r.suite))];
-  const {ordered: orderedSuites, labels: suiteLabels} = suiteLabelMap(suiteVals, rows);
-  rows = filterStep(rows, "suite", {
-    label: "Benchmark suite",
-    orderFn: () => orderedSuites,
-    labelMap: suiteLabels
-  }).rows;
-
-  rows = filterStep(rows, "backend", {label: "Backend"}).rows;
-
-  const envVals = [...new Set(rows.map(r => r.machineKey))];
-  const envLabels = machineLabelMap(envVals);
-  const envRes = filterStep(rows, "machineKey", {label: "System", labelMap: envLabels});
-  rows = envRes.rows;
-
-  rows = filterStep(rows, "precision", {label: "Precision"}).rows;
-  rows = filterStep(rows, "measurement", {label: "Measurement"}).rows;
-
-  // Populate Settings provenance
-  const sample = rows[0] || null;
-  renderCohortMeta(sample, envRes.value ? envLabels.get(envRes.value) : "");
-  $("environment").textContent = sample ? JSON.stringify(JSON.parse(sample.machineKey), null, 2) : "";
-
-  const activeSolver = solverRes.value || "";
-  const seriesList = buildSeriesList(rows, activeSolver);
-  lastPlotState = {rows, seriesList};
+  // Suite order is first observation, so a late repeat of an old suite cannot replace a newer one.
+  const available = new Set(rows.map(r => r.suite));
+  const suite = [...iterations.keys()].filter(s => available.has(s)).at(-1);
+  rows = rows.filter(r => r.suite === suite);
+  const latest = rows.at(-1);
+  rows = rows.filter(r => r.environment === latest.environment && r.caseKey === latest.caseKey);
+  lastPlotState = {seriesList: buildSeriesList(rows), count: iterations.get(suite).size};
   renderPlot();
 }
-
-/* ---------- Startup ---------- */
 
 async function start() {
   const response = await fetch("data.json");
@@ -1056,22 +596,12 @@ async function start() {
   observations = rowsFrom(Array.isArray(runs) ? runs : []);
 
   if (!observations.length) {
-    $("status").textContent = "No benchmark runs have been accepted yet.";
+    $("status").textContent = "No end-to-end benchmark history yet.";
     return;
   }
 
   $("status").hidden = true;
   $("explorer").hidden = false;
-
-  applySeed(bestChartIn(observations).sample);
-
-  const settingsBtn = $("settings-toggle");
-  const settingsPanel = $("settings-panel");
-  settingsBtn.addEventListener("click", () => {
-    settingsOpen = !settingsOpen;
-    settingsBtn.setAttribute("aria-expanded", String(settingsOpen));
-    settingsPanel.hidden = !settingsOpen;
-  });
 
   document.addEventListener("click", ev => {
     const pop = $("point-popover");
@@ -1082,14 +612,7 @@ async function start() {
 
   document.addEventListener("keydown", ev => {
     if (ev.key !== "Escape") return;
-    if (!$("point-popover").hidden) {
-      closePopover();
-    } else if (settingsOpen) {
-      settingsOpen = false;
-      settingsBtn.setAttribute("aria-expanded", "false");
-      settingsPanel.hidden = true;
-      settingsBtn.focus();
-    }
+    closePopover();
   });
 
   if (typeof ResizeObserver !== "undefined") {

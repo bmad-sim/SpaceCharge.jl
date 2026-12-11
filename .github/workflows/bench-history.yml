@@ -28,7 +28,7 @@ jobs:
       - name: Build dashboard
         run: |
           mkdir -p runs
-          python3 dashboard/build.py --perlmutter runs _site
+          python3 dashboard/build.py --perlmutter --git-order runs _site
       - uses: actions/upload-pages-artifact@v4
         if: github.event_name == 'push'
         with:

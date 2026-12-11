@@ -7,15 +7,17 @@ python dashboard/build.py /path/to/run-directory /tmp/spacecharge-site
 python -m http.server 8000 --bind 127.0.0.1 --directory /tmp/spacecharge-site
 ```
 
-Open `http://127.0.0.1:8000/`. Select a solver and a physical case. Each line follows one named configuration with exactly the same constructor settings. Each point is the median of one measurement's `samples_ms`, placed at its recorded UTC measurement time. Shorter runtimes indicate faster measurements. Select a point to open the source and benchmark-suite commits.
+Open `http://127.0.0.1:8000/`. Choose a solver. A case or execution-profile control appears when that solver has multiple choices. The public chart tracks the canonical end-to-end measurements. Each line follows one named configuration with matching constructor settings.
 
-Lines within a chart share the same suite revision, hardware and software profile, backend, precision, measurement, and physical case (including particle count). CPU histories keep Julia threads, FFTW threads and recorded affinity fixed. Pin the suite checkout while measuring successive source revisions. Open Settings to switch between matching environments.
+Iteration numbers are shared across solvers and devices within a suite. The first accepted observation of each distinct source revision assigns the next integer. The history build reads submission order from the branch’s first-parent Git history. A late submission keeps its place even when it contains an earlier measurement. Runs added together are ordered by recorded UTC time. A private preview outside the history checkout uses recorded UTC time throughout. Measurements retained for the same revision share an iteration. A point shows the median of their run medians. Select it for the individual measurement times, repeat timings, and links to the source and suite commits. Missing iterations leave a gap.
+
+For the selected solver, case and profile, the dashboard uses the most recently introduced compatible suite (by first appearance in that order), then the latest matching hardware, software, affinity and physical case. If the settings behind a configuration name change, its line shows the latest settings. Pin the suite checkout while measuring successive source revisions.
 
 ## Which runs belong here?
 
 Use the **Version history** commands in the [benchmark runner guide](../benchmark/README.md). Copy records only from that run's history output directory. A grouped run can hold several solvers and configurations; the page displays one solver and case at a time. The standardized cross-solver comparison and scaling commands write to separate local directories. Keep those records in private scratch, along with development and smoke runs.
 
-Official CPU history uses one AMD EPYC 7763 socket on a Perlmutter CPU node, pinned to 1, 8 or 64 physical cores with equal Julia and FFTW thread counts. Official GPU history uses one visible NVIDIA A100 40 GB on a Perlmutter GPU node. Submit CPU and GPU records separately. The history build checks the machine profile. Reviewers confirm the run purpose, allocation and binding from the submission. The local preview command accepts other hardware. [Perlmutter architecture](https://docs.nersc.gov/systems/perlmutter/architecture/)
+Official CPU history uses one pinned AMD EPYC 7763 core on a Perlmutter CPU node. GPU history uses one visible NVIDIA A100 40 GB and one pinned host core on a Perlmutter GPU node. Both use one Julia thread and one FFTW thread. Submit CPU and GPU records separately. The history build checks the resource profile and the five named Float64 selections in the runner guide, each with five samples. Reviewers verify the job allocation, binding and suite. Keep multithreading studies and IGF stage diagnostics in local analysis. The local build labels its output as a private preview and allows other machines. [Perlmutter architecture](https://docs.nersc.gov/systems/perlmutter/architecture/)
 
 ## Submit a run
 
