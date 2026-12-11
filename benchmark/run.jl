@@ -71,7 +71,8 @@ function measure(cfg, beam, T, gpu, samples, name)
     end
     function completed_operation()
         operation()
-        gpu && CUDA.synchronize()
+        # Avoid a host scheduler handoff when the benchmark is pinned to one core.
+        gpu && CUDA.synchronize(; blocking=true)
         return nothing
     end
     return sample_times_ms(completed_operation, samples)
