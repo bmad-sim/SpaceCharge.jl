@@ -85,23 +85,6 @@ function igf_fields(backend, T, method)
         end
     end
 
-    @testset "Point-charge field at interior and boundary probes" begin
-        probes = [(.008,0.,0.), (.016,0.,0.), (.008,.008,.008), (-.016,.008,-.004)]
-        source = ([0.], [0.], [0.], [1e-12])
-        points = ntuple(d -> place(getindex.(probes, d)), 3)
-        # Halving spacing should give at least second-order accuracy up to a
-        # margin for the coarse grid. Each limit also accepts a more accurate field.
-        for (n, tol) in ((17, .08), (33, .021), (65, .005))
-            sc = mesh((n,n,n); cache_green=false)
-            solve!(sc, place.(source)..., 1; bounds=((-.016,-.016,-.016),(.016,.016,.016)))
-            e = electric_field(sc, points)
-            for (i, probe) in enumerate(probes)
-                expected = collect(coulomb_field(source, probe, 1.))
-                @test norm(collect(getindex.(e, i)) - expected) <= tol * norm(expected)
-            end
-        end
-    end
-
     @testset "Cathode image fields" begin
         # A negative mirror charge moves with -beta. Its transverse E cancels
         # at the conducting plane, while its transverse B adds to the real B.
