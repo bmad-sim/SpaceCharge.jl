@@ -10,9 +10,9 @@ on:
 permissions:
   contents: read
 
-# Serialize publications from the two branches that update the same Pages site.
+# Serialize all publications to the same Pages site.
 concurrency:
-  group: pages-${{ (github.event_name == 'pull_request' || github.ref == 'refs/heads/main') && github.ref || 'publish' }}
+  group: pages-${{ github.event_name == 'pull_request' && github.ref || 'publish' }}
   cancel-in-progress: false
 
 jobs:
@@ -38,11 +38,11 @@ jobs:
           git diff --exit-code "$BASE" HEAD -- . ':(exclude)runs' ':(exclude).github/workflows/benchmarks.yml'
 
       # Validate proposed code on code PRs. Record PRs only supply data.
-      # Both publishing branches build the latest reviewed dev manual and renderer.
+      # Every publication uses the dev builder, which also builds Stable from main.
       - name: Check out manual and renderer
         uses: actions/checkout@v6
         with:
-          ref: ${{ ((github.event_name == 'pull_request' && github.base_ref != 'benchmarks') || github.ref == 'refs/heads/main') && github.sha || 'refs/heads/dev' }}
+          ref: ${{ github.event_name == 'pull_request' && github.base_ref != 'benchmarks' && github.sha || 'refs/heads/dev' }}
           path: source
           persist-credentials: false
 
@@ -63,12 +63,12 @@ jobs:
           python3 -I source/dashboard/build.py --perlmutter --git-order history/runs source/docs/build/benchmarks
 
       - uses: actions/upload-pages-artifact@v4
-        if: github.ref == 'refs/heads/dev' || github.ref == 'refs/heads/benchmarks'
+        if: github.event_name != 'pull_request'
         with:
           path: source/docs/build
 
   deploy:
-    if: github.ref == 'refs/heads/dev' || github.ref == 'refs/heads/benchmarks'
+    if: github.event_name != 'pull_request'
     needs: build
     runs-on: ubuntu-latest
     permissions:

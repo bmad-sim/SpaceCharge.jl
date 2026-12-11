@@ -48,9 +48,9 @@ Use clean source and suite checkouts and the reviewed suite under `benchmark/`. 
 
 ## Building the combined Pages site
 
-One Pages artifact contains the [development manual](https://bmad-sim.github.io/SpaceCharge.jl/dev/), the stable manual when available, and the [benchmark dashboard](https://bmad-sim.github.io/SpaceCharge.jl/benchmarks/). The [site root](https://bmad-sim.github.io/SpaceCharge.jl/) redirects to `stable/` when configured and to `dev/` otherwise. The dashboard stays at `benchmarks/` for both versions.
+One Pages artifact contains the [development manual](https://bmad-sim.github.io/SpaceCharge.jl/dev/) from `dev`, the stable manual from `main`, and the [benchmark dashboard](https://bmad-sim.github.io/SpaceCharge.jl/benchmarks/) from the accepted records. Until `main` contains `docs/make.jl`, the picker offers only Dev and the [site root](https://bmad-sim.github.io/SpaceCharge.jl/) opens `dev/`. Once the builder reaches `main`, the root opens `stable/` and both versions are available. The dashboard stays at `benchmarks/`.
 
-Pushes to `dev` and `benchmarks` both run the [site builder](../docs/make.jl) from `dev` against the accepted records. PRs validate the combined build without deploying. Record PRs use the proposed archive and the reviewed builder.
+Pushes to `dev`, `main`, and `benchmarks` run the [site builder](../docs/make.jl) from `dev`. It checks out `main` in a temporary directory and builds Stable with that checkout's own package and manual. PRs validate the combined build without deploying. Record PRs use the proposed archive and the reviewed builder.
 
 To reproduce the combined site from the code checkout, place a full checkout of `benchmarks` at `../spacecharge-benchmarks` and run:
 
@@ -63,19 +63,9 @@ python -m http.server 8000 --bind 127.0.0.1 --directory docs/build
 
 Open the manual at `http://127.0.0.1:8000/` and the dashboard at `http://127.0.0.1:8000/benchmarks/`.
 
-## Selecting the stable manual
-
-Leave `STABLE_TAG = nothing` until SpaceCharge 2.0.0 is registered. The `v1.3.0` tag has no manual. Tagging a release alone does not change the site.
-
-1. Verify that the registered release tag contains this versioned builder and that its `Project.toml` version matches the tag.
-2. Open a PR against `dev` that sets `const STABLE_TAG = "v2.0.0"` in [docs/make.jl](../docs/make.jl). For subsequent releases, update that one tag.
-3. Run the combined build above. Check that the root opens `stable/`, the picker switches between `stable/` and `dev/`, and `benchmarks/` loads. Merging the reviewed change publishes the selected release.
-
-Each build checks out the selected tag in a temporary directory and builds its own manual with its own package. A missing or mismatched tag fails the build.
-
 ## Synchronizing the records branch
 
-The orphan `benchmarks` branch keeps its records and one workflow file. After a change to [the Pages workflow](../.github/workflows/benchmarks.yml) merges into `dev`, copy the reviewed file in a separate PR based on the latest `origin/benchmarks`. In that submission checkout:
+The orphan `benchmarks` branch keeps its records and one workflow file. Sync [the Pages workflow](../.github/workflows/benchmarks.yml) when a change affects record PRs or pushes to `benchmarks`. The records workflow already uses the builder from `dev`, so adding publication on `main` needs no sync. For a sync, start from the latest `origin/benchmarks` after the workflow change merges into `dev`.
 
 ```sh
 git fetch origin dev
@@ -86,4 +76,4 @@ git push -u origin HEAD
 gh pr create --base benchmarks
 ```
 
-Changes confined to the site builder or release selection need no workflow sync. Keep **Benchmark history / build** as the record PR check. The `github-pages` environment must permit `dev` and `benchmarks` for publication. The build and archive checks run independently of deployment approval.
+Keep **Benchmark history / build** as the record PR check. The `github-pages` environment must permit `dev`, `main`, and `benchmarks` for publication. The build and archive checks run independently of deployment approval.
