@@ -66,8 +66,8 @@ function igf_fields(backend, T, method)
                 values = [integrated_field(p, nodes, expected_q, spacing, gamma) for p in nodes]
                 ntuple(d -> vec(getindex.(values, d)), 3)
             elseif gamma != 1
-                # A fresh one-shot solve checks the staged charges and changed gamma.
-                fresh = mesh(n)
+                # The default one-shot solve must match the staged :potential_fd solve.
+                fresh = IGF3D(; grid_size=n, T, backend, fft_flags=FFTW.ESTIMATE)
                 solve!(fresh, xyz..., place(vec(expected_q)), gamma; bounds)
                 electric_field(fresh, xyz)
             else
