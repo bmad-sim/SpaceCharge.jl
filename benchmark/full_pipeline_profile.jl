@@ -15,7 +15,7 @@ function print_usage()
     println("""
     Usage: julia --startup-file=no --threads=1 --project=benchmark benchmark/full_pipeline_profile.jl [options]
       --backend cpu|gpu|both       Default: both (also --cpu, --gpu, --both)
-      --method direct|potential_fd Default: direct
+      --method direct|potential_fd Default: potential_fd
       --particles N               Default: 100000
       --grid N or NX,NY,NZ         Default: 64 (64,64,64)
       --precision Float32|Float64  Default: Float64
@@ -40,7 +40,7 @@ function print_usage()
 end
 
 function parse_options(args)
-    values = Dict("backend" => "both", "method" => "direct", "particles" => "100000",
+    values = Dict("backend" => "both", "method" => "potential_fd", "particles" => "100000",
                   "grid" => "64", "precision" => "Float64", "gamma" => "10",
                   "bounds" => "adaptive", "cache" => "cached", "fft-threads" => "1",
                   "seconds" => "5", "gpu-repeats" => "20",

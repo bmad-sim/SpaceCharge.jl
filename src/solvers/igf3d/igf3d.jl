@@ -1,17 +1,19 @@
 """
     IGF3D(; grid_size=(32, 32, 32), T=Float64, backend=CPU(),
            fft_flags=FFTW.MEASURE, cache_green=true,
-           at_cathode=false, field_method=:direct)
+           at_cathode=false, field_method=:potential_fd)
 
-Reusable integrated Green-function FFT solver. Each particle-based `solve!`
+Particle-in-cell (PIC) solver using FFTs and integrated Green functions.
+Each particle-based `solve!`
 fits the active particles unless given `bounds=(lo, hi)` for that call.
 Active charges must be finite; with supplied bounds, active positions must also
 be finite and inside the closed bounds.
 `at_cathode=true` adds the image-charge field at z=0. FFT plans, Green spectra,
 and deposition scratch are reused. GPU transforms are always full.
-`field_method=:direct` integrates the electric field. `:potential_fd` integrates
-the potential, with centered second-order differences inside and three-point
+By default, `field_method=:potential_fd` integrates the potential and computes
+the electric field with centered second-order differences inside and three-point
 one-sided differences at the faces. Two-node axes use a two-point difference.
+Set `field_method=:direct` to integrate the electric-field kernel directly.
 """
 mutable struct IGF3D{T <: AbstractFloat,A <: AbstractArray{T},B <: AbstractArray{T},O}
     grid_size::NTuple{3,Int}
@@ -34,7 +36,7 @@ end
 
 function IGF3D(; grid_size::NTuple{3,Int}=(32, 32, 32), T=Float64, backend=CPU(),
                 fft_flags=FFTW.MEASURE, cache_green::Bool=true,
-                at_cathode::Bool=false, field_method::Symbol=:direct)
+                at_cathode::Bool=false, field_method::Symbol=:potential_fd)
     T in (Float32, Float64) || throw(ArgumentError("IGF3D supports Float32 and Float64"))
     n = grid_size
     all(k -> k >= 2, n) || throw(ArgumentError("grid dimensions must be at least 2"))
