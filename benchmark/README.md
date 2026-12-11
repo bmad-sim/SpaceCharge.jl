@@ -90,18 +90,26 @@ bench() {
 
 ### Version history
 
-Use Float64 and five repetitions. Set `N=1` for both public Perlmutter profiles.
-Use `BACKEND=cpu` on one EPYC 7763 core or `BACKEND=cuda` on one A100 40 GB
-with one pinned host core. Track IGF's two field methods on the same
-64-cells-per-axis mesh, Barnes–Hut's default tree and the Gaussian fit at 1M.
-Track the pairwise solver at 10k. Only these five end-to-end measurements on each official Perlmutter profile
-are eligible for public historical line plots. Compare each solver and
-configuration to itself across source commits with the same case, suite
-definition, hardware, affinity, threads and precision.
+Set `N=1` for both public Perlmutter profiles. Use `BACKEND=cpu` on one EPYC
+7763 core or `BACKEND=cuda` on one A100 40 GB with one pinned host core.
+Run the same physical case for each solver on both profiles and record
+Float32 and Float64 as separate series on the same CPU/GPU comparison plots.
+
+| Solver | Fixed history case | Configuration |
+| --- | --- | --- |
+| IGF3D | 10M | Both field methods on a 64-cells-per-axis mesh |
+| GaussianSC | 10M | Gaussian fit |
+| BarnesHutSC | 1M | Depth 3, order 2 |
+| DirectSC | 10k | Unsoftened pairwise sum |
+
+Only these five configurations in both precisions qualify for public history.
+Each row contains five raw end-to-end timings. Compare the same case, settings,
+hardware, affinity and precision across source commits.
 
 ```sh
-bench --case gaussian-1m --configuration direct-64,potential-fd-64,depth3-order2,fit --precision Float64 --measurement end_to_end --samples 5 --out "$RESULTS/history"
-bench --case gaussian-10k --configuration pairwise --precision Float64 --measurement end_to_end --samples 5 --out "$RESULTS/history"
+bench --case gaussian-10m --configuration direct-64,potential-fd-64,fit --precision Float32,Float64 --measurement end_to_end --samples 5 --out "$RESULTS/history"
+bench --case gaussian-1m --configuration depth3-order2 --precision Float32,Float64 --measurement end_to_end --samples 5 --out "$RESULTS/history"
+bench --case gaussian-10k --configuration pairwise --precision Float32,Float64 --measurement end_to_end --samples 5 --out "$RESULTS/history"
 ```
 
 ### Cross-solver comparison
@@ -134,7 +142,7 @@ each invocation. The other canonical configurations need no thread sweep.
 bench --case gaussian-1m --configuration potential-fd-64 --precision Float64 --out "$RESULTS/scaling"
 ```
 
-Submit only the two official end-to-end history selections to `bench-history` for
+Submit only the fixed official end-to-end history records to `bench-history` for
 separate review and acceptance. Keep IGF diagnostics, cross-solver comparisons
 and scaling results in private scratch.
 
