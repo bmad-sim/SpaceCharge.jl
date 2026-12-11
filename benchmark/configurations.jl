@@ -9,8 +9,7 @@ function tree_configuration(depth, order, cases)
     return (; solver=BarnesHutSC, name="depth$depth-order$order", settings, cases)
 end
 
-let tree_cases = ("gaussian-1k", "gaussian-10k", "gaussian-100k", "gaussian-1m")
-    all_cases = (tree_cases..., "gaussian-10m")
+let all_cases = ("gaussian-1k", "gaussian-10k", "gaussian-100k", "gaussian-1m", "gaussian-10m")
     mesh_sweep = ("gaussian-1m",)
     tree_sweep = ("gaussian-100k",)
     [
@@ -20,7 +19,7 @@ let tree_cases = ("gaussian-1k", "gaussian-10k", "gaussian-100k", "gaussian-1m")
         igf_configuration(:potential_fd, 32, mesh_sweep),
         igf_configuration(:direct, 128, mesh_sweep),
         igf_configuration(:potential_fd, 128, mesh_sweep),
-        tree_configuration(3, 2, tree_cases),
+        tree_configuration(3, 2, all_cases),
         tree_configuration(2, 2, tree_sweep),
         tree_configuration(3, 0, tree_sweep),
         (; solver=GaussianSC, name="fit", settings=(;), cases=all_cases),
