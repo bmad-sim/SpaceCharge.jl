@@ -75,24 +75,10 @@ IGF configurations.
 
 ## Reproducible selections
 
-Use these selectors with the same runner and JSON format. In the examples below,
-`N` is the Julia and FFTW thread count and `CPU_LIST` contains the pinned Linux
-CPU IDs for the compute-node task. Set `BACKEND=cpu` or `BACKEND=cuda` and
-allocate the reference resources described below. Use `N=1` for a GPU run.
-
-```sh
-RESULTS="$SCRATCH/spacecharge-benchmarks"
-bench() {
-    taskset -c "$CPU_LIST" julia --startup-file=no --threads="$N" --project=benchmark \
-        benchmark/run.jl --fft-threads "$N" --backend "$BACKEND" "$@"
-}
-```
+Run the examples from the repository root. Each uses `benchmark/run.jl` and the
+same grouped JSON format.
 
 ### Fixed version-history suite
-
-Set `N=1` for both Perlmutter profiles. Use `BACKEND=cpu` on one pinned EPYC
-7763 core with SIMD enabled by the runner, or `BACKEND=cuda` on one A100 40 GB
-with one pinned host core. Use one Julia thread and one FFTW thread on each.
 
 | Solver | Particles | Configuration |
 | --- | ---: | --- |
@@ -101,48 +87,59 @@ with one pinned host core. Use one Julia thread and one FFTW thread on each.
 | BarnesHutSC | 100k | `depth3-order2` |
 | DirectSC | 10k | `pairwise` |
 
-From the repository root, run this command once on each device. The history
-suite selects the five pairs above from the standard suite. One invocation writes
-one grouped JSON file with ten end-to-end measurements in Float32 and Float64,
-each with five raw timings. Compare the same case, settings, device, affinity
-and precision across source commits. Plot both precisions as separate series on the same chart.
+This CPU command runs the five pairs with both precisions. One invocation writes
+one grouped JSON file with ten end-to-end measurements and five raw timings per
+measurement.
 
 ```sh
-bench --suite benchmark/history.jl --precision Float32,Float64 --measurement end_to_end --samples 5 --out "$RESULTS/history"
+julia --startup-file=no --threads=1 --project=benchmark benchmark/run.jl \
+    --suite benchmark/history.jl --backend cpu --fft-threads 1 \
+    --precision Float32,Float64 --measurement end_to_end --samples 5
 ```
 
-Submit only these fixed, official records to `bench-history` for separate review.
-Keep IGF diagnostics, cross-solver comparisons and scaling results in private scratch.
+For official history, use the [Perlmutter batch jobs](#perlmutter-batch-jobs).
+Submit only complete records from the two reference profiles to `bench-history`
+for separate review. Compare matching workloads, device, affinity and precision
+across commits. Plot both precisions as separate series on the same chart.
 
 ### Cross-solver comparison
 
-Run the four solvers on the same 10k source particles and evaluation points.
-Keep backend, precision and thread layout fixed. This compares the cost of
-evaluating different models on one input. Keep these records in the analysis
-directory.
+To compare all four solvers on the same 10k source particles and evaluation
+points, hold backend, precision and threads fixed.
 
 ```sh
-bench --case gaussian-10k --configuration potential-fd-64,depth3-order2,fit,pairwise --precision Float64 --out "$RESULTS/comparison"
+julia --startup-file=no --threads=1 --project=benchmark benchmark/run.jl \
+    --case gaussian-10k --configuration potential-fd-64,depth3-order2,fit,pairwise \
+    --backend cpu --fft-threads 1 --precision Float64
 ```
 
 ### Scaling
 
-Hold the other dimensions fixed for each question. These are optional analysis
-runs. Change the particle count with a fixed IGF mesh, or change the mesh size
-at 1M with a fixed field method:
+For a private particle-count sweep, hold the mesh and field method fixed. For a
+mesh sweep, hold the particle count and field method fixed.
 
 ```sh
-bench --case gaussian-1k,gaussian-10k,gaussian-100k,gaussian-1m,gaussian-10m --configuration potential-fd-64 --precision Float64 --out "$RESULTS/scaling"
-bench --case gaussian-1m --configuration potential-fd-32,potential-fd-64,potential-fd-128 --precision Float64 --out "$RESULTS/scaling"
+julia --startup-file=no --threads=1 --project=benchmark benchmark/run.jl \
+    --case gaussian-1k,gaussian-10k,gaussian-100k,gaussian-1m,gaussian-10m \
+    --configuration potential-fd-64 --backend cpu --fft-threads 1 --precision Float64
+
+julia --startup-file=no --threads=1 --project=benchmark benchmark/run.jl \
+    --case gaussian-1m --configuration potential-fd-32,potential-fd-64,potential-fd-128 \
+    --backend cpu --fft-threads 1 --precision Float64
 ```
 
-For CPU thread scaling, choose `BACKEND=cpu` and repeat this command for each
-of 1, 2, 4, 8, 16, 32 and 64 cores. Set `N` and the matching `CPU_LIST` before
-each invocation. The other canonical configurations need no thread sweep.
+For a private thread comparison, allocate 8 or 64 physical cores on one socket.
+Choose one allowed Linux CPU ID per physical core using `lscpu -p=CPU,CORE,SOCKET,NODE`
+and the task's `Cpus_allowed_list`. For example, if CPUs 0–7 give eight such cores:
 
 ```sh
-bench --case gaussian-1m --configuration potential-fd-64 --precision Float64 --out "$RESULTS/scaling"
+taskset -c 0-7 julia --startup-file=no --threads=8 --project=benchmark benchmark/run.jl \
+    --case gaussian-1m --configuration potential-fd-64 --backend cpu --fft-threads 8 --precision Float64
 ```
+
+For the optional 1/2/4/8/16/32/64 thread sweep, change the affinity list and
+both thread counts together. Keep IGF stages, cross-solver comparisons and
+scaling results private. [NERSC process binding](https://docs.nersc.gov/jobs/affinity/)
 
 In earlier scalar-path diagnostics, GaussianSC CPU field evaluation failed during
 compilation at 8 and 64 Julia/FFTW threads on Perlmutter with Julia 1.11.7
@@ -173,39 +170,46 @@ two-second budget. Further trials fill the requested sample count. The runner
 converts raw nanoseconds to milliseconds. FFT plans and work buffers can be
 reused. The IGF solver rebuilds Green spectra during each solve.
 
-## Perlmutter reference hardware
+## Perlmutter batch jobs
 
-Public history uses exactly two resource profiles:
-
-| Profile | Placement |
+| Script | Reference allocation |
 | --- | --- |
-| CPU | One physical core of one AMD EPYC 7763 socket on a Perlmutter CPU node. |
-| GPU | One NVIDIA A100 40 GB on a Perlmutter GPU node, with one visible GPU and one pinned physical host core. |
+| [history-cpu.sbatch](perlmutter/history-cpu.sbatch) | One pinned physical core on an AMD EPYC 7763 CPU node, with SIMD enabled by the runner. |
+| [history-cuda.sbatch](perlmutter/history-cuda.sbatch) | One A100 40 GB on a GPU node, with one visible GPU and one pinned host core. |
 
-Both use one process, one Julia thread and one FFTW thread. Keep host affinity
-fixed across versions. Use a CPU allocation with `-C cpu`, or a GPU allocation
-with `-C 'gpu&hbm40g'` and one GPU. Start a compute-node task inside the
-allocation and run the fixed history command above in that task.
-[ImpactX reference profiles](https://github.com/BLAST-ImpactX/impactx-benchmarks/blob/837d7dfd8365c027e3357a88031784a9b01568a0/machines/PERLMUTTER.md) · [Perlmutter architecture](https://docs.nersc.gov/systems/perlmutter/architecture/)
+Prepare the benchmark environment once on a login node, from a checkout visible
+to the compute nodes. The validated jobs used Julia 1.11.7, CUDA.jl 5.9.6 and
+the site GPU toolkit 13.2. For a fresh checkout, install the packages into a
+shared depot and keep the same benchmark manifest and depot for both jobs.
 
 ```sh
-# CPU history
-srun -N1 -n1 -c1 --hint=nomultithread --cpu-bind=cores --pty bash
-# GPU history
-srun -N1 -n1 -c1 --hint=nomultithread --cpu-bind=cores --gpus-per-task=1 --pty bash
+module load julia/1.11.7 cudatoolkit/13.2
+export JULIA_DEPOT_PATH="$SCRATCH/spacecharge-julia-depot:${JULIA_DEPOT_PATH:-}"
+julia --startup-file=no --project=benchmark -e \
+    'using Pkg; Pkg.instantiate(; allow_autoprecomp=false); Pkg.pin(Pkg.PackageSpec(name="CUDA", version="5.9.6")); Pkg.precompile()'
 ```
 
-Within the task, use `lscpu -p=CPU,CORE,SOCKET,NODE` and the allowed CPU list
-to identify the allocated CPU ID for `CPU_LIST`. Keep the topology and binding
-in the job log. Records include hardware, Julia/FFTW threads and the Linux
-process's allowed CPU list when available.
+Submit from the repository root in the same shell. Set `CPU_ACCOUNT` and
+`GPU_ACCOUNT` to the corresponding accounts for your NERSC allocation. Slurm
+writes the job logs to scratch. The optional `--label` after the script name
+is passed to the runner.
 
-The standard **private** threaded checks use 8 or 64 physical cores on one
-CPU socket with matching Julia/FFTW thread counts. For example, if the allowed
-first hardware threads on that socket are CPU IDs 0-63, use `N=8` with
-`CPU_LIST=0-7`, or `N=64` with `CPU_LIST=0-63`. For optional thread scaling
-select the same case and configuration throughout the 1/2/4/8/16/32/64 sweep.
-[NERSC process binding](https://docs.nersc.gov/jobs/affinity/)
+```sh
+sbatch -A "$CPU_ACCOUNT" -o "$SCRATCH/spacecharge-%j.log" benchmark/perlmutter/history-cpu.sbatch --label "v1.4.0"
+sbatch -A "$GPU_ACCOUNT" -o "$SCRATCH/spacecharge-%j.log" benchmark/perlmutter/history-cuda.sbatch --label "v1.4.0"
+```
+
+Each script requests 15 minutes of debug time and runs one process with one
+Julia thread and one FFTW thread. It writes one JSON file under
+`$SCRATCH/spacecharge-benchmarks/$SLURM_JOB_ID/`. Use an existing runner flag
+after the script name to narrow a run. For example, this private check selects
+the two IGF methods in both precisions:
+
+```sh
+sbatch -A "$GPU_ACCOUNT" -o "$SCRATCH/spacecharge-%j.log" benchmark/perlmutter/history-cuda.sbatch --solver IGF3D
+```
+
+[ImpactX reference profiles](https://github.com/BLAST-ImpactX/impactx-benchmarks/blob/837d7dfd8365c027e3357a88031784a9b01568a0/machines/PERLMUTTER.md) · [NERSC job resources and accounts](https://docs.nersc.gov/systems/perlmutter/running-jobs/)
 
 ## Result file
 
