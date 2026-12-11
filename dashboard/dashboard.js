@@ -29,6 +29,30 @@ function configLabel(key) {
   return parameters ? name + " · " + parameters : name;
 }
 
+// Phase 2 defines these counts using the same seeded Gaussian beam generator.
+function caseFamily({name, npart, ...parameters}) {
+  const counts = {"gaussian-1k": 1000, "gaussian-10k": 10000, "gaussian-100k": 100000};
+  return JSON.stringify({gaussian: counts[name] === npart, name: counts[name] === npart ? "" : name, parameters});
+}
+
+function familyLabel(key) {
+  const {gaussian, name, parameters} = JSON.parse(key);
+  return [gaussian ? "Canonical Gaussian" : name, settingsText(parameters)].filter(Boolean).join(" · ");
+}
+
+// Linux lists allowed CPU IDs as ordered ranges, e.g. 0-3,8-11.
+function bindingPrefix(mask, threads) {
+  if (!mask) return "unrecorded";
+  const ids = [];
+  for (const part of mask.split(",")) {
+    const [first, last = first] = part.split("-").map(Number);
+    if (!Number.isSafeInteger(first) || !Number.isSafeInteger(last) ||
+        first < 0 || last < first || last - first + 1 > threads - ids.length) return null;
+    for (let id = first; id <= last; id++) ids.push(id);
+  }
+  return ids.length === threads ? ids.join(",") + "," : null;
+}
+
 function rowsFrom(runs) {
   return runs.flatMap(run => run.measurements.map(m => {
     const machine = {...run.machine}, software = {...run.software};
@@ -38,8 +62,10 @@ function rowsFrom(runs) {
       delete software.cuda;
     }
     // build.py serializes objects with sorted keys, including nested settings.
-    const {threads, ...fixedMachine} = machine;
-    return {...m, threads, machineKey: JSON.stringify({machine, software}),
+    const {threads, fft_threads, cpu_allowed_list, ...fixedMachine} = machine;
+    const binding = m.backend === "CPU" && Number.isInteger(threads) && threads > 0 && threads === fft_threads
+      ? bindingPrefix(cpu_allowed_list, threads) : null;
+    return {...m, threads, binding, mask: cpu_allowed_list, family: caseFamily(m.case), machineKey: JSON.stringify({machine, software}),
       threadGroup: JSON.stringify({machine: fixedMachine, software}), caseKey: JSON.stringify(m.case),
       configKey: JSON.stringify(m.configuration), suite: run.suite_commit, source: run.source_commit,
       date: run.measured_at_utc, raw: run.raw};
@@ -72,7 +98,7 @@ function filter(rows, field, title, format) {
 
 function machineLabel(key, index) {
   const {machine, software} = JSON.parse(key);
-  return machine.name + " · " + (machine.threads ?? "varied") + " Julia / " + machine.fft_threads +
+  return machine.name + " · " + (machine.threads ?? "varied") + " Julia / " + (machine.fft_threads ?? "varied") +
     " FFTW threads · " + (machine.gpu?.model || machine.cpu) + " · Julia " + software.julia +
     " · profile " + (index + 1);
 }
@@ -104,6 +130,15 @@ function scalingRows(rows) {
   return {rows: selected, axis};
 }
 
+function threadRows(rows) {
+  // Smaller masks must use the same first cores as the widest selected mask.
+  const masks = new Map(rows.map(r => [r.binding, r.mask || "Not recorded"]));
+  const bindings = [...masks.keys()];
+  const widest = bindings.filter(k => !bindings.some(other => other !== k && other.startsWith(k)));
+  const selected = select("binding", "CPU affinity (widest run)", widest, key => masks.get(key));
+  return rows.filter(r => selected.startsWith(r.binding));
+}
+
 function solverRows(rows) {
   // Each solver may have different constructor keywords. Choose one full configuration per solver.
   return [...new Set(rows.map(r => r.solver))].sort().flatMap(solver => {
@@ -122,7 +157,8 @@ function showChart(rows, axis) {
     scaling: "Each bar is the median of one run at the indicated setting. The other constructor settings are fixed.",
     solvers: "Each bar is the median of one run on the same physical case and source revision."
   };
-  if (axis === "Julia threads") captions.scaling = "Each bar is one run. The solver configuration, hardware, software and FFTW threads are fixed.";
+  if (axis === "Matched threads") captions.scaling = "Julia and FFTW each use the indicated thread count. Each bar is one run with the same case and solver configuration.";
+  if (axis === "Particle count") captions.scaling = "Each bar is one run at the indicated particle count within the selected physical case family and solver configuration.";
   $("caption").textContent = rows.length ? captions[view] : "No recorded numerical setting for this selection.";
   if (!rows.length) return;
   const header = chart.createTHead().insertRow();
@@ -158,14 +194,19 @@ function render() {
   $("filters").replaceChildren();
   let rows = filter(observations, "suite", "Benchmark suite revision", s => s.slice(0, 12));
   rows = filter(rows, "backend", "Backend");
-  const threadSweep = view === "scaling" && rows[0].backend === "CPU" &&
-    select("scaleBy", "Scale by", ["Constructor setting", "Julia threads"]) === "Julia threads";
+  const axes = ["Constructor setting", "Particle count"];
+  if (rows.some(r => r.binding !== null)) axes.push("Matched threads");
+  const scaleBy = view === "scaling" ? select("scaleBy", "Scale by", axes) : null;
+  const threadSweep = scaleBy === "Matched threads";
+  const particleSweep = scaleBy === "Particle count";
+  if (threadSweep) rows = rows.filter(r => r.binding !== null);
   const environment = threadSweep ? "threadGroup" : "machineKey";
   rows = filter(rows, environment, "Machine and software", machineLabel);
   $("environment").textContent = JSON.stringify(JSON.parse(rows[0][environment]), null, 2);
   rows = filter(rows, "precision", "Precision");
   rows = filter(rows, "measurement", "Measurement");
-  rows = filter(rows, "caseKey", "Physical case", caseLabel);
+  rows = particleSweep ? filter(rows, "family", "Physical case family", familyLabel)
+    : filter(rows, "caseKey", "Physical case", caseLabel);
   rows.sort((a, b) => a.date.localeCompare(b.date) || a.raw.localeCompare(b.raw));
   if (view !== "history") rows = filter(rows, "source", "Source revision", s => s.slice(0, 12));
   if (view !== "solvers") rows = filter(rows, "solver", "Solver");
@@ -175,10 +216,12 @@ function render() {
     const revisions = [...new Set(rows.map(r => r.source))];
     rows.sort((a, b) => revisions.indexOf(a.source) - revisions.indexOf(b.source));
     axis = "Source revision";
-  } else if (threadSweep) {
-    rows = filter(rows, "configKey", "Configuration", configLabel)
-      .map(r => ({...r, coordinate: r.threads})).sort((a, b) => a.threads - b.threads);
-    axis = "Julia threads";
+  } else if (threadSweep || particleSweep) {
+    rows = filter(rows, "configKey", "Configuration", configLabel);
+    if (threadSweep) rows = threadRows(rows);
+    rows = rows.map(r => ({...r, coordinate: threadSweep ? r.threads : r.case.npart}))
+      .sort((a, b) => a.coordinate - b.coordinate);
+    axis = scaleBy;
   } else if (view === "scaling") {
     ({rows, axis} = scalingRows(rows));
   } else {

@@ -12,14 +12,17 @@ Open `http://127.0.0.1:8000/`. An empty input directory displays the empty histo
 ## Read the charts
 
 - **Revision history** holds the physical case (including particle count), solver and full named configuration fixed. Revision order follows the first selected observation of each commit. The record timestamp is the measurement date.
-- **Scaling** holds the source revision, case and solver fixed. Choose a numeric constructor setting such as `grid_size`; named configurations can vary along that axis only when all remaining constructor settings match. Tuple values retain their dimensions. On CPU, select **Julia threads** to compare thread counts at a fixed configuration and FFTW thread count.
+- **Scaling** fixes source revision, solver, precision and measurement. Choose the dimension to vary:
+  - **Particle count** groups phase 2's `gaussian-1k`, `gaussian-10k` and `gaussian-100k` when the recorded counts match their definitions. Other cases keep their exact names. Additional case properties, the full solver configuration and the machine profile stay fixed.
+  - **Constructor setting** fixes the exact physical case and all other constructor settings. Tuple settings such as `grid_size` retain their dimensions.
+  - **Matched threads** compares CPU runs where Julia and FFTW each used the indicated count. Select the widest observed CPU affinity mask. Smaller runs must use the corresponding prefix of the same ordered cores, with one allowed CPU per thread. Runs without recorded affinity have their own selection. The physical case and full solver configuration stay fixed.
 - **Solver comparison** holds source revision and physical case fixed. Choose one measured configuration per solver. The labels show the actual settings. These are timings for different physical models and do not establish equal accuracy.
 
 All views select one suite revision, backend, hardware/software profile, precision and measurement. Expand **Environment details** for the CPU, thread counts, Julia and package versions, FFT provider, and reported CUDA device and runtime for GPU measurements. CPU comparisons use CPU metadata even when the same invocation also measured CUDA.
 
 ## Official reference profiles
 
-Accepted history is for NERSC Perlmutter. Use one AMD EPYC 7763 socket on a CPU node, pinned to physical cores. Routine CPU history uses 1, 8 and 64 cores. An optional scaling run uses 1, 2, 4, 8, 16, 32 and 64 cores for a representative configuration. Record both Julia and FFTW threads; hold FFTW threads fixed when measuring Julia-thread scaling. For CUDA use one visible NVIDIA A100 40 GB on a GPU node. Submit CPU and GPU invocations separately. [Perlmutter architecture](https://docs.nersc.gov/systems/perlmutter/architecture/)
+Accepted history is for NERSC Perlmutter. Use one AMD EPYC 7763 socket on a CPU node, pinned to physical cores. Routine CPU history uses 1, 8 and 64 cores. An optional scaling run uses 1, 2, 4, 8, 16, 32 and 64 cores for a representative configuration. Set Julia and FFTW threads to the selected physical-core count and retain the same core ordering as the allocation grows. For CUDA use one visible NVIDIA A100 40 GB on a GPU node. Submit CPU and GPU invocations separately. [Perlmutter architecture](https://docs.nersc.gov/systems/perlmutter/architecture/)
 
 The history workflow builds with `--perlmutter` to check reported hardware and thread counts. Reviewers verify the NERSC job allocation, socket placement and binding from the submission. Matching Perlmutter compute nodes share a series; original hostnames remain in each raw JSON. The local preview command above keeps individual machine identities and accepts other hardware.
 

@@ -17,8 +17,8 @@ def check_perlmutter(run):
     if machine["os"] != "Linux" or "EPYC 7763" not in machine["cpu"]:
         raise ValueError("official history requires a Perlmutter EPYC 7763 node")
     if backends == {"CPU"} and "gpu" not in machine:
-        if machine["threads"] not in (1, 2, 4, 8, 16, 32, 64) or machine["fft_threads"] < 1:
-            raise ValueError("unexpected Perlmutter CPU thread profile")
+        if machine["threads"] not in (1, 2, 4, 8, 16, 32, 64) or machine["fft_threads"] != machine["threads"]:
+            raise ValueError("Perlmutter CPU profiles require equal Julia and FFTW counts in 1/2/4/8/16/32/64")
     elif backends == {"CUDA"}:
         gpu = machine["gpu"]
         gib = gpu["memory_bytes"] / 2**30
