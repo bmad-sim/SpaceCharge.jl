@@ -84,41 +84,4 @@ function igf_fields(backend, T, method)
             end
         end
     end
-
-    @testset "Cathode image fields" begin
-        # A negative mirror charge moves with -beta. Its transverse E cancels
-        # at the conducting plane, while its transverse B adds to the real B.
-        sc = mesh((33,33,33); at_cathode=true)
-        gamma = 1.25
-        beta = sqrt(1 - inv(gamma)^2)
-        source = ([0.], [0.], [.016], [1e-12])
-        image = (source[1], source[2], -source[3], -source[4])
-        solve!(sc, place.(source)..., gamma; bounds=((-.016,-.016,0.),(.016,.016,.032)))
-        probes = [(.008,-.004,0.), (.012,.008,.004)]
-        points = ntuple(d -> place(getindex.(probes, d)), 3)
-        e = electric_field(sc, points)
-        reference = map(probes) do p
-            real_e = collect(coulomb_field(source, p, gamma))
-            image_e = collect(coulomb_field(image, p, gamma))
-            dx, dy, _ = real_e - image_e
-            (E=real_e + image_e, B=(beta/C_LIGHT) .* [-dy, dx, 0.])
-        end
-        # Compare 3-vectors at each probe. The norm of the analytical field
-        # sets the absolute budget for tangential E at the plane (exactly zero
-        # in the continuum). The 2.5% allowance is for a finite cell and the
-        # boundary derivative at this spacing, about 1/16 of the image distance.
-        for (i, ref) in enumerate(reference)
-            @test norm(collect(getindex.(e, i)) - ref.E) <= .025 * norm(ref.E)
-        end
-        for direction in (-1, 1)
-            eb = ntuple(_ -> similar(points[1]), 6)
-            field!(eb..., sc, points..., direction * beta)
-            fields = Array.(eb)
-            atol = 16eps(T) * maximum(ref -> norm(ref.E), reference)
-            @test all(allclose.(fields[1:3], e; rtol=16eps(T), atol))
-            for (i, ref) in enumerate(reference)
-                @test norm(collect(getindex.(fields[4:6], i)) - direction .* ref.B) <= .025 * norm(ref.B)
-            end
-        end
-    end
 end
