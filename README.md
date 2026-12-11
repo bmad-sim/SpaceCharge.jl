@@ -75,7 +75,7 @@ Bug reports and pull requests are welcome.
 
 See the [solver interface guide](docs/solver-interface.md) for implementing a solver.
 
-See the [benchmark history guide](dashboard/README.md) to submit runs or preview the dashboard.
+Use the [benchmark runner guide](benchmark/README.md) for local solver comparisons and scaling studies. See the [benchmark history guide](dashboard/README.md) to submit configuration timings across revisions or preview the dashboard.
 
 ## License
 
