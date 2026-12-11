@@ -14,12 +14,12 @@ RUN_NAME = re.compile(r"run-[0-9a-f]{8}(?:-[0-9a-f]{4}){3}-[0-9a-f]{12}\.json")
 
 
 # The public Version history recipe in benchmark/README.md. The suite owns the constructor settings.
-HISTORY_CASES = {
-    ("IGF3D", "gaussian-1m", 1_000_000, "direct-64"),
-    ("IGF3D", "gaussian-1m", 1_000_000, "potential-fd-64"),
-    ("BarnesHutSC", "gaussian-1m", 1_000_000, "depth3-order2"),
-    ("GaussianSC", "gaussian-1m", 1_000_000, "fit"),
-    ("DirectSC", "gaussian-10k", 10_000, "pairwise"),
+HISTORY_CONFIGURATIONS = {
+    ("IGF3D", "direct-64"),
+    ("IGF3D", "potential-fd-64"),
+    ("BarnesHutSC", "depth3-order2"),
+    ("GaussianSC", "fit"),
+    ("DirectSC", "pairwise"),
 }
 
 
@@ -68,10 +68,10 @@ def load_run(path, perlmutter):
                 raise ValueError("submit only end_to_end measurements to official history")
             continue
         if perlmutter:
-            case = m["case"]
-            selection = (m["solver"], case["name"], case["npart"], m["configuration"]["name"])
-            if selection not in HISTORY_CASES or m["precision"] != "Float64" or len(m["samples_ms"]) != 5:
-                raise ValueError("expected a canonical Float64 version-history measurement with five samples")
+            selection = (m["solver"], m["configuration"]["name"])
+            if (selection not in HISTORY_CONFIGURATIONS or m["precision"] not in ("Float32", "Float64")
+                    or len(m["samples_ms"]) != 5):
+                raise ValueError("expected a canonical Float32 or Float64 version-history measurement with five samples")
         samples = m["samples_ms"]
         if not samples or not all(type(t) in (float, int) and math.isfinite(t) and t > 0 for t in samples):
             raise ValueError("expected positive, finite samples_ms")
@@ -120,11 +120,19 @@ def build(records, output, perlmutter, git_order=False):
         raise ValueError(f"use an empty output directory: {output}")
     paths = sorted(records.iterdir())
     runs = []
+    cases = {}
     for path in paths:
         if path.is_symlink() or not path.is_file() or not RUN_NAME.fullmatch(path.name):
             raise ValueError(f"expected a runner-produced run-UUID.json: {path}")
         try:
-            runs.append(load_run(path, perlmutter))
+            run = load_run(path, perlmutter)
+            if perlmutter:
+                for measurement in run["measurements"]:
+                    key = run["suite_commit"], measurement["solver"]
+                    case = measurement["case"]
+                    if cases.setdefault(key, case) != case:
+                        raise ValueError(f"{key[1]} must use one physical case across devices and precisions in a suite")
+            runs.append(run)
         except (KeyError, ValueError, TypeError) as error:
             raise ValueError(f"{path}: {error}") from error
     order_runs(runs, records, git_order)

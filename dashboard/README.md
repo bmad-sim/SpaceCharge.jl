@@ -7,17 +7,19 @@ python dashboard/build.py /path/to/run-directory /tmp/spacecharge-site
 python -m http.server 8000 --bind 127.0.0.1 --directory /tmp/spacecharge-site
 ```
 
-Open `http://127.0.0.1:8000/`. Choose a solver. A case or execution-profile control appears when that solver has multiple choices. The public chart tracks the canonical end-to-end measurements. Each line follows one named configuration with matching constructor settings.
+Open `http://127.0.0.1:8000/`. Choose a solver and toggle CPU or GPU. Float32 and Float64 share one runtime axis. IGF3D has a line for each field method and precision. When a precision has no observations its line is absent.
+
+Each solver uses one physical case across both devices and precisions in a suite. The particle count beside the device toggle comes from the accepted records. Choose the history workload after reviewing the NERSC particle-scaling runs and use that same case for subsequent submissions.
 
 Iteration numbers are shared across solvers and devices within a suite. The first accepted observation of each distinct source revision assigns the next integer. The history build reads submission order from the branch’s first-parent Git history. A late submission keeps its place even when it contains an earlier measurement. Runs added together are ordered by recorded UTC time. A private preview outside the history checkout uses recorded UTC time throughout. Measurements retained for the same revision share an iteration. A point shows the median of their run medians. Select it for the individual measurement times, repeat timings, and links to the source and suite commits. Missing iterations leave a gap.
 
-For the selected solver, case and profile, the dashboard uses the most recently introduced compatible suite (by first appearance in that order), then the latest matching hardware, software, affinity and physical case. If the settings behind a configuration name change, its line shows the latest settings. Pin the suite checkout while measuring successive source revisions.
+For each solver the dashboard selects the most recently introduced suite, then shows the latest matching hardware, software and affinity for the selected device. Both precision series use matching constructor settings for a given method. A device with no matching data shows an empty chart. Pin the suite checkout while measuring successive source revisions.
 
 ## Which runs belong here?
 
 Use the **Version history** commands in the [benchmark runner guide](../benchmark/README.md). Copy records only from that run's history output directory. A grouped run can hold several solvers and configurations; the page displays one solver and case at a time. The standardized cross-solver comparison and scaling commands write to separate local directories. Keep those records in private scratch, along with development and smoke runs.
 
-Official CPU history uses one pinned AMD EPYC 7763 core on a Perlmutter CPU node. GPU history uses one visible NVIDIA A100 40 GB and one pinned host core on a Perlmutter GPU node. Both use one Julia thread and one FFTW thread. Submit CPU and GPU records separately. The history build checks the resource profile and the five named Float64 selections in the runner guide, each with five samples. Reviewers verify the job allocation, binding and suite. Keep multithreading studies and IGF stage diagnostics in local analysis. The local build labels its output as a private preview and allows other machines. [Perlmutter architecture](https://docs.nersc.gov/systems/perlmutter/architecture/)
+Official CPU history uses one pinned AMD EPYC 7763 core on a Perlmutter CPU node. GPU history uses one visible NVIDIA A100 40 GB and one pinned host core on a Perlmutter GPU node. Both use one Julia thread and one FFTW thread. Submit CPU and GPU records separately. The history build checks the resource profile and the five named configurations in the runner guide, in Float32 or Float64 with five samples each. Reviewers verify the job allocation, binding and suite. Keep multithreading studies and IGF stage diagnostics in local analysis. The local build labels its output as a private preview and allows other machines. [Perlmutter architecture](https://docs.nersc.gov/systems/perlmutter/architecture/)
 
 ## Submit a run
 

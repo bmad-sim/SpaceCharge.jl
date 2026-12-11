@@ -147,14 +147,14 @@ function rowsFrom(runs) {
         delete machine.gpu;
         delete software.cuda;
       }
-      const device = m.backend === "CPU" ? "CPU" : (local ? "GPU" : "A100");
+      const device = m.backend === "CPU" ? "CPU" : "GPU";
       const suite = run.suite_commit;
       if (!iterations.has(suite)) iterations.set(suite, new Map());
       const revisions = iterations.get(suite);
       if (!revisions.has(run.source_commit)) revisions.set(run.source_commit, revisions.size + 1);
       rows.push({
         ...m, id: rows.length, suite, source: run.source_commit, date: run.measured_at_utc,
-        iteration: revisions.get(run.source_commit), profile: device + " · " + m.precision,
+        iteration: revisions.get(run.source_commit), device,
         environment: canonicalJson({machine, software}), caseKey: canonicalJson(m.case),
         configKey: canonicalJson(m.configuration)
       });
@@ -196,23 +196,24 @@ function renderTabs(solvers) {
   });
 }
 
-function choose(key, label, values) {
-  if (!values.includes(selection[key])) selection[key] = values[0];
-  const value = selection[key];
-  if (values.length === 1) {
-    $("primary-controls").append(el("span", {class: "fixed-value"}, value));
-    return value;
+function renderDeviceToggle() {
+  const control = $("device-toggle");
+  control.replaceChildren();
+  const devices = ["CPU", "GPU"].filter(d => observations.some(r => r.device === d));
+  if (!selection.device) selection.device = devices[0];
+  if (devices.length === 1) {
+    control.append(el("span", {class: "fixed-value"}, devices[0]));
+    return;
   }
-  const select = el("select", {id: "ctrl-" + key, "aria-label": label});
-  for (const option of values) select.add(new Option(option, option));
-  select.value = value;
-  select.onchange = () => {
-    selection[key] = select.value;
-    render();
-    $("ctrl-" + key)?.focus();
-  };
-  $("primary-controls").append(el("label", {class: "field"}, select));
-  return value;
+  for (const device of devices) {
+    const button = el("button", {type: "button", "aria-pressed": selection.device === device}, device);
+    button.onclick = () => {
+      selection.device = device;
+      render();
+      control.querySelector('[aria-pressed="true"]').focus();
+    };
+    control.append(button);
+  }
 }
 
 function niceStep(rawStep) {
@@ -364,21 +365,30 @@ function renderLegend(seriesList) {
 }
 
 function buildSeriesList(rows) {
-  // A reused name with changed constructor settings starts a separate history.
-  const latestConfig = new Map(rows.map(r => [r.configuration.name, r.configKey]));
-  return [...latestConfig.keys()].sort().map((label, index) => {
-    const byRevision = new Map();
-    for (const row of rows) {
-      if (row.configKey !== latestConfig.get(label)) continue;
-      if (!byRevision.has(row.source)) byRevision.set(row.source, []);
-      byRevision.get(row.source).push(row);
-    }
+  // Both precisions must use matching constructor settings for each method.
+  const methodOf = r => r.solver === "IGF3D"
+    ? ({direct: "Direct", potential_fd: "Potential FD"}[r.configuration.field_method] || r.configuration.name)
+    : "";
+  const latestConfig = new Map(rows.map(r => [methodOf(r), r.configKey]));
+  const series = new Map();
+  for (const row of rows) {
+    const method = methodOf(row);
+    if (row.configKey !== latestConfig.get(method)) continue;
+    const label = method ? method + " · " + row.precision : row.precision;
+    if (!series.has(label)) series.set(label, new Map());
+    const byRevision = series.get(label);
+    if (!byRevision.has(row.source)) byRevision.set(row.source, []);
+    byRevision.get(row.source).push(row);
+  }
+  return [...series.keys()].sort().map((label, index) => {
+    const byRevision = series.get(label);
     const points = [...byRevision.values()].map(repeats => ({
       ...repeats[0], repeats,
       median_ms: medianOf(repeats.map(r => r.median_ms))
     })).sort((a, b) => a.iteration - b.iteration);
-    return {label, index, points, color: PALETTE[index % PALETTE.length],
-      shape: SHAPES[index % SHAPES.length],
+    const {configuration, precision} = points[0];
+    const style = (configuration.field_method === "potential_fd" ? 2 : 0) + (precision === "Float64" ? 1 : 0);
+    return {label, index, points, color: PALETTE[style], shape: SHAPES[style],
       hasLine: points.some((p, i) => i > 0 && p.iteration === points[i - 1].iteration + 1)};
   });
 }
@@ -547,7 +557,7 @@ function renderPlot() {
   if (!lastPlotState) return;
   const {seriesList, count} = lastPlotState;
   hideTooltip();
-  renderLegend(seriesList.length > 1 ? seriesList : []);
+  renderLegend(seriesList);
   drawHistoryPlot(seriesList, count);
 
   if (selectedObsId !== null) {
@@ -567,24 +577,26 @@ function render() {
   const solvers = [...new Set(observations.map(r => r.solver))].sort();
   if (!selection.solver) selection.solver = solvers.includes("IGF3D") ? "IGF3D" : solvers[0];
   renderTabs(solvers);
-  $("primary-controls").replaceChildren();
+  renderDeviceToggle();
 
-  let rows = observations.filter(r => r.solver === selection.solver);
-  const cases = [...new Set(rows.map(r => r.case.name))];
-  const caseName = choose("case", "Case", cases);
-  rows = rows.filter(r => r.case.name === caseName);
-  const profiles = [...new Set(rows.map(r => r.profile))].sort((a, b) =>
-    Number(b.startsWith("CPU")) - Number(a.startsWith("CPU")) ||
-    Number(b.endsWith("Float64")) - Number(a.endsWith("Float64")) || a.localeCompare(b));
-  const profile = choose("profile", "Execution profile", profiles);
-  rows = rows.filter(r => r.profile === profile);
-
-  // Suite order is first observation, so a late repeat of an old suite cannot replace a newer one.
-  const available = new Set(rows.map(r => r.suite));
+  const solverRows = observations.filter(r => r.solver === selection.solver);
+  const available = new Set(solverRows.map(r => r.suite));
   const suite = [...iterations.keys()].filter(s => available.has(s)).at(-1);
-  rows = rows.filter(r => r.suite === suite);
-  const latest = rows.at(-1);
-  rows = rows.filter(r => r.environment === latest.environment && r.caseKey === latest.caseKey);
+  const suiteRows = solverRows.filter(r => r.suite === suite);
+  const workload = suiteRows.at(-1);
+  $("workload").textContent = workload.case.npart.toLocaleString("en") + " particles";
+
+  let rows = suiteRows.filter(r => r.device === selection.device && r.caseKey === workload.caseKey);
+  $("plot-stage").hidden = !rows.length;
+  $("device-empty").hidden = Boolean(rows.length);
+  if (!rows.length) {
+    lastPlotState = null;
+    $("legend").replaceChildren();
+    $("device-empty").textContent = `No ${selection.device} measurements for ${selection.solver} yet.`;
+    return;
+  }
+  const environment = rows.at(-1).environment;
+  rows = rows.filter(r => r.environment === environment);
   lastPlotState = {seriesList: buildSeriesList(rows), count: iterations.get(suite).size};
   renderPlot();
 }

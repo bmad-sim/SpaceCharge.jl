@@ -77,39 +77,6 @@ main.wrap { padding-block: 1.25rem 2.5rem; }
   min-width: 0;
 }
 
-.field {
-  display: flex;
-  flex-direction: column;
-  gap: .24rem;
-  min-width: 0;
-}
-
-.field > span {
-  font-size: .74rem;
-  font-weight: 600;
-  letter-spacing: .01em;
-  color: var(--muted);
-}
-
-.field select {
-  appearance: none;
-  font: inherit;
-  font-size: .88rem;
-  font-weight: 500;
-  color: var(--ink);
-  background: var(--surface) url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='12' height='12' viewBox='0 0 12 12'%3E%3Cpath fill='none' stroke='%23526872' stroke-width='1.5' stroke-linecap='round' stroke-linejoin='round' d='M3 4.5 6 7.5 9 4.5'/%3E%3C/svg%3E") no-repeat right .6rem center;
-  border: 1px solid var(--line);
-  border-radius: var(--radius-sm);
-  padding: .42rem 1.9rem .42rem .68rem;
-  min-height: 2.15rem;
-  max-width: min(100%, 22rem);
-  text-overflow: ellipsis;
-  cursor: pointer;
-  transition: border-color .12s ease;
-}
-
-.field select:hover { border-color: #9db2b5; }
-.field select:focus-visible,
 button:focus-visible,
 summary:focus-visible,
 a:focus-visible {
@@ -131,6 +98,25 @@ a:focus-visible {
 #solver-tabs button[aria-selected="true"] { color: var(--accent); border-color: currentColor; font-weight: 650; }
 #solver-tabs button:hover { background: var(--accent-soft); }
 .controls { justify-content: flex-end; align-items: center; }
+#device-toggle { display: inline-flex; gap: 2px; }
+#device-toggle:has(button) {
+  padding: 2px;
+  border: 1px solid var(--line);
+  border-radius: var(--radius-sm);
+  background: var(--surface);
+}
+#device-toggle button {
+  padding: .34rem .72rem;
+  border: 0;
+  border-radius: 4px;
+  background: transparent;
+  color: var(--muted);
+  font: inherit;
+  font-size: .86rem;
+  cursor: pointer;
+}
+#device-toggle button[aria-pressed="true"] { background: var(--accent-soft); color: var(--accent-deep); font-weight: 650; }
+.no-measurements { padding: 1.25rem; color: var(--muted); }
 .fixed-value { color: var(--muted); font-size: .86rem; }
 
 /* Plot Card */
@@ -423,6 +409,5 @@ a:hover {
 @media (max-width: 640px) {
   .plot-head { padding: .9rem 1rem .4rem; }
   .plot-stage { padding: .15rem .4rem .55rem; }
-  .field select { max-width: 100%; }
   .controls { justify-content: flex-start; }
 }

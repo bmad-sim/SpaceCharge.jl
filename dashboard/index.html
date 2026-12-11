@@ -21,14 +21,18 @@
     <section id="explorer" hidden>
       <div class="toolbar">
         <div id="solver-tabs" role="tablist" aria-label="Solver"></div>
-        <div id="primary-controls" class="controls"></div>
+        <div class="controls">
+          <span id="workload" class="fixed-value"></span>
+          <div id="device-toggle" role="group" aria-label="Device"></div>
+        </div>
       </div>
       <section id="solver-panel" class="card plot-card" role="tabpanel" aria-labelledby="chart-title">
         <div class="plot-head">
           <h1 id="chart-title">Runtime history</h1>
-          <ul id="legend" class="legend" aria-label="Configurations"></ul>
+          <ul id="legend" class="legend" aria-label="Benchmark series"></ul>
         </div>
 
+        <p id="device-empty" class="no-measurements" hidden></p>
         <div id="plot-stage" class="plot-stage">
           <svg id="plot-svg" class="plot-svg" role="group" aria-labelledby="chart-title"></svg>
           <div id="tooltip" class="tooltip" role="tooltip" hidden></div>
