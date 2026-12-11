@@ -54,7 +54,7 @@ in free space and Green caching disabled. Barnes–Hut varies either depth or
 multipole order at 100k, holding `max_roots=64` and `softening_fraction=0.5`
 fixed. GaussianSC uses its public fit. The optional 10M point extends particle
 scaling for IGF, Barnes–Hut and GaussianSC. Use the A100 for a bounded 10M
-tree run. Routine history uses the 1M tree. Accuracy comparisons require independent
+tree run. Accuracy comparisons require independent
 evidence.
 
 ### Optional IGF measurements
