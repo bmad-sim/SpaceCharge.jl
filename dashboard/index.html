@@ -1,0 +1,31 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Benchmark history · SpaceCharge.jl</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="dashboard.js" defer></script>
+</head>
+<body>
+  <header><div class="wrap brand">SpaceCharge<span>.jl</span></div></header>
+  <main class="wrap">
+    <h1>Benchmark history</h1>
+    <p id="status" role="status">Loading accepted runs…</p>
+    <section id="explorer" hidden>
+      <nav aria-label="Comparison view">
+        <button data-view="history" aria-pressed="true">Revision history</button>
+        <button data-view="scaling" aria-pressed="false">Scaling</button>
+        <button data-view="solvers" aria-pressed="false">Solver comparison</button>
+      </nav>
+      <form id="filters" aria-label="Benchmark filters"></form>
+      <details><summary>Environment details</summary><pre id="environment"></pre></details>
+      <section class="plot" aria-labelledby="chart-title">
+        <h2 id="chart-title"></h2>
+        <p id="caption"></p>
+        <div class="scroll"><table id="chart"></table></div>
+      </section>
+    </section>
+  </main>
+</body>
+</html>

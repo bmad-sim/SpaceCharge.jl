@@ -1,0 +1,36 @@
+:root {
+  color-scheme: light;
+  font-family: "Inter", system-ui, sans-serif;
+  color: #172d38;
+  background: #f5f7f6;
+}
+* { box-sizing: border-box; }
+body { margin: 0; }
+.wrap { max-width: 1200px; margin: auto; padding: 0 clamp(1rem, 4vw, 3.5rem); }
+header { border-bottom: 1px solid #cad5d6; background: white; }
+.brand { padding-block: .95rem; font-weight: 750; letter-spacing: -.04em; }
+.brand span, a { color: #06645d; }
+main.wrap { padding-bottom: 3rem; }
+h1 { margin: 2.3rem 0 .3rem; font-size: clamp(2rem, 5vw, 3.5rem); letter-spacing: -.055em; }
+h2 { margin: 0; font-size: 1.45rem; letter-spacing: -.03em; }
+p { margin: .5rem 0 1.3rem; color: #445964; }
+nav { display: flex; flex-wrap: wrap; gap: .45rem; margin: 1.5rem 0; }
+button, select { font: inherit; }
+button { padding: .55rem .9rem; border: 1px solid #9caeaf; border-radius: .4rem; background: white; cursor: pointer; }
+button[aria-pressed=true] { background: #104e4b; color: white; border-color: #104e4b; }
+form { display: grid; grid-template-columns: repeat(auto-fit, minmax(min(100%, 13rem), 1fr)); gap: .8rem 1rem; }
+label { display: grid; gap: .32rem; font-size: .86rem; font-weight: 600; }
+select { background: white; color: inherit; min-width: 0; width: 100%; padding: .5rem .3rem; border: 1px solid #a3b6b8; border-radius: .25rem; }
+details { margin: 1rem 0 1.5rem; font-size: .86rem; }
+summary { cursor: pointer; }
+pre { overflow: auto; padding: .8rem; background: white; }
+.plot { padding: clamp(.9rem, 2.6vw, 1.8rem); border: 1px solid #ced8d8; border-radius: .6rem; background: white; }
+.scroll { overflow-x: auto; }
+table { width: 100%; border-collapse: collapse; font-variant-numeric: tabular-nums; font-size: .9rem; }
+th, td { padding: .65rem .55rem; border-bottom: 1px solid #dde4e4; text-align: left; vertical-align: middle; }
+th { color: #42555b; font-size: .8rem; }
+.timing { width: 34%; min-width: 10rem; }
+.track { width: 100%; margin-top: .25rem; background: #edf2f1; }
+.bar { display: block; height: .55rem; background: #18756e; }
+small { display: block; color: #485b62; overflow-wrap: anywhere; }
+a { text-underline-offset: .18em; }
