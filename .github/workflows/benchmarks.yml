@@ -1,0 +1,69 @@
+name: Benchmark history
+
+on:
+  pull_request:
+    branches: [benchmarks]
+  push:
+    branches: [benchmarks]
+  workflow_dispatch:
+
+permissions:
+  contents: read
+
+concurrency:
+  group: benchmarks-${{ github.ref }}
+  cancel-in-progress: false
+
+jobs:
+  build:
+    if: github.event_name == 'pull_request' || github.ref == 'refs/heads/benchmarks'
+    runs-on: ubuntu-latest
+    steps:
+      - name: Check out records at the event commit
+        uses: actions/checkout@v6
+        with:
+          path: history
+          fetch-depth: 0
+          persist-credentials: false
+
+      - name: Check archive changes
+        if: github.event_name == 'pull_request'
+        working-directory: history
+        env:
+          BASE: ${{ github.event.pull_request.base.sha }}
+        run: |
+          git diff --exit-code --no-renames --diff-filter=a "$BASE" HEAD -- runs/
+          git diff --exit-code "$BASE" HEAD -- . ':(exclude)runs' ':(exclude).github/workflows/benchmarks.yml'
+
+      - name: Check out the reviewed renderer
+        uses: actions/checkout@v6
+        with:
+          ref: refs/heads/dev
+          path: renderer
+          persist-credentials: false
+
+      - name: Build dashboard
+        run: |
+          test ! -L history/runs
+          mkdir -p history/runs
+          python3 -I renderer/dashboard/build.py --perlmutter --git-order history/runs _site
+
+      - uses: actions/upload-pages-artifact@v4
+        if: github.ref == 'refs/heads/benchmarks'
+        with:
+          path: _site
+
+  deploy:
+    if: github.ref == 'refs/heads/benchmarks'
+    needs: build
+    runs-on: ubuntu-latest
+    permissions:
+      pages: write
+      id-token: write
+    environment:
+      name: github-pages
+      url: ${{ steps.publish.outputs.page_url }}
+    steps:
+      - name: Publish accepted history
+        id: publish
+        uses: actions/deploy-pages@v4
