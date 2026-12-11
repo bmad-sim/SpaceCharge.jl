@@ -20,7 +20,9 @@ julia --startup-file=no --threads=1 --project=benchmark benchmark/run.jl --solve
 
 The default is CPU, Float64, five samples and `end_to_end`. The solver, case,
 configuration, backend, precision and measurement selectors accept comma-separated
-names. Unsupported names, empty selections and an explicitly requested unavailable
+names. The runner loads SIMD.jl so GaussianSC, BarnesHutSC and DirectSC use
+the package's SIMD methods for dense CPU vectors. Records include the SIMD.jl
+version. Unsupported names, empty selections and an explicitly requested unavailable
 CUDA device are errors. Use `--suite FILE` for a custom suite or `--help` for all flags.
 
 ## Standard Gaussian suite
@@ -136,7 +138,7 @@ Submit only the two official end-to-end history selections to `bench-history` fo
 separate review and acceptance. Keep IGF diagnostics, cross-solver comparisons
 and scaling results in private scratch.
 
-For private threaded diagnostics, GaussianSC CPU field evaluation failed during
+In earlier scalar-path diagnostics, GaussianSC CPU field evaluation failed during
 compilation at 8 and 64 Julia/FFTW threads on Perlmutter with Julia 1.11.7
 and FFTW.jl 1.10.0. The single-thread CPU job completed.
 

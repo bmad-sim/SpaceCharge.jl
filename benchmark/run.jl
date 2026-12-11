@@ -1,4 +1,5 @@
 using SpaceCharge, BenchmarkTools, CUDA, FFTW
+import SIMD
 using KernelAbstractions: KernelAbstractions, get_backend
 
 include("records.jl")
