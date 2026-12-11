@@ -22,9 +22,9 @@ function integrated_field(probe, nodes, charges, spacing, gamma)
     return COULOMB_K / prod(h) .* (gamma, gamma, 1) .* e
 end
 
-function igf_fields(backend, T)
+function igf_fields(backend, T, method)
     place(a) = on_backend(backend, T.(a))
-    mesh(n; options...) = IGF3D(; grid_size=n, T, backend, fft_flags=FFTW.ESTIMATE, options...)
+    mesh(n; options...) = IGF3D(; grid_size=n, T, backend, field_method=method, fft_flags=FFTW.ESTIMATE, options...)
 
     @testset "Spherical Gaussian axial profile" begin
         sc = mesh((32,32,32))
@@ -61,12 +61,23 @@ function igf_fields(backend, T)
                 deposit!(sc, xyz..., increment; clear=false, mask=on_backend(backend, vec(selected)))
                 @test solve!(sc, gamma) === nothing
             end
+            reference = if method === :direct
+                # The cell-integrated electric field is exact for the direct discretization.
+                values = [integrated_field(p, nodes, expected_q, spacing, gamma) for p in nodes]
+                ntuple(d -> vec(getindex.(values, d)), 3)
+            elseif gamma != 1
+                # A fresh one-shot solve checks the staged charges and changed gamma.
+                fresh = mesh(n)
+                solve!(fresh, xyz..., place(vec(expected_q)), gamma; bounds)
+                electric_field(fresh, xyz)
+            else
+                # The initial one-shot solve has no staged result to compare yet.
+                continue
+            end
             field = electric_field(sc, xyz)
-            reference = [integrated_field(p, nodes, expected_q, spacing, gamma) for p in nodes]
             for d in 1:3
-                ref = vec(getindex.(reference, d))
-                # The eight-corner integral subtracts nearly equal terms. Use
-                # the reference's component RMS as the scale for cancellation.
+                ref = reference[d]
+                # Scale the absolute tolerance by the reference component's RMS.
                 rtol = T === Float32 ? 3e-4 : 2e-10
                 atol = rtol * norm(ref) / sqrt(length(ref))
                 @test allclose(field[d], ref; rtol, atol)
@@ -74,14 +85,14 @@ function igf_fields(backend, T)
         end
     end
 
-    @testset "Potential field converges at interior and boundary probes" begin
+    @testset "Point-charge field at interior and boundary probes" begin
         probes = [(.008,0.,0.), (.016,0.,0.), (.008,.008,.008), (-.016,.008,-.004)]
         source = ([0.], [0.], [0.], [1e-12])
         points = ntuple(d -> place(getindex.(probes, d)), 3)
         # Halving spacing should give at least second-order accuracy up to a
         # margin for the coarse grid. Each limit also accepts a more accurate field.
         for (n, tol) in ((17, .08), (33, .021), (65, .005))
-            sc = mesh((n,n,n); field_method=:potential_fd, cache_green=false)
+            sc = mesh((n,n,n); cache_green=false)
             solve!(sc, place.(source)..., 1; bounds=((-.016,-.016,-.016),(.016,.016,.016)))
             e = electric_field(sc, points)
             for (i, probe) in enumerate(probes)
@@ -91,10 +102,10 @@ function igf_fields(backend, T)
         end
     end
 
-    @testset "Cathode image fields ($method)" for method in (:direct, :potential_fd)
+    @testset "Cathode image fields" begin
         # A negative mirror charge moves with -beta. Its transverse E cancels
         # at the conducting plane, while its transverse B adds to the real B.
-        sc = mesh((33,33,33); field_method=method, at_cathode=true)
+        sc = mesh((33,33,33); at_cathode=true)
         gamma = 1.25
         beta = sqrt(1 - inv(gamma)^2)
         source = ([0.], [0.], [.016], [1e-12])
