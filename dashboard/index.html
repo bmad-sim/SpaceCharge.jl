@@ -1,0 +1,45 @@
+<!doctype html>
+<html lang="en">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Benchmarks · SpaceCharge.jl</title>
+  <link rel="stylesheet" href="style.css">
+  <script src="dashboard.js" defer></script>
+</head>
+<body>
+  <header class="topbar">
+    <div class="wrap topbar-inner">
+      <div class="brand">SpaceCharge<span>.jl</span></div>
+      <span id="preview-label" hidden>Private preview</span>
+    </div>
+  </header>
+
+  <main class="wrap">
+    <p id="status" class="status" role="status">Loading benchmarks…</p>
+
+    <section id="explorer" hidden>
+      <div class="toolbar">
+        <div id="solver-tabs" role="tablist" aria-label="Solver"></div>
+        <div class="controls">
+          <span id="workload" class="fixed-value"></span>
+          <div id="device-toggle" role="group" aria-label="Device"></div>
+        </div>
+      </div>
+      <section id="solver-panel" class="card plot-card" role="tabpanel" aria-labelledby="chart-title">
+        <div class="plot-head">
+          <h1 id="chart-title">Runtime history</h1>
+          <ul id="legend" class="legend" aria-label="Benchmark series"></ul>
+        </div>
+
+        <p id="device-empty" class="no-measurements" hidden></p>
+        <div id="plot-stage" class="plot-stage">
+          <svg id="plot-svg" class="plot-svg" role="group" aria-labelledby="chart-title"></svg>
+          <div id="tooltip" class="tooltip" role="tooltip" hidden></div>
+          <div id="point-popover" class="popover" role="dialog" aria-label="Observation details" hidden></div>
+        </div>
+      </section>
+    </section>
+  </main>
+</body>
+</html>
