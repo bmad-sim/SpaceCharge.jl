@@ -139,6 +139,7 @@ function rowsFrom(runs) {
   for (const run of runs) {
     if (!local && run.reference_system !== "NERSC Perlmutter") continue;
     if (run.machine.threads !== 1 || run.machine.fft_threads !== 1) continue;
+    const label = run.label?.trim();
     for (const m of run.measurements) {
       if (m.measurement !== "end_to_end") continue;
       const machine = {...run.machine, name: run.reference_system || run.machine.name};
@@ -151,10 +152,14 @@ function rowsFrom(runs) {
       const suite = run.suite_commit;
       if (!iterations.has(suite)) iterations.set(suite, new Map());
       const revisions = iterations.get(suite);
-      if (!revisions.has(run.source_commit)) revisions.set(run.source_commit, revisions.size + 1);
+      if (!revisions.has(run.source_commit)) {
+        revisions.set(run.source_commit, {number: revisions.size + 1, labels: new Set()});
+      }
+      const revision = revisions.get(run.source_commit);
+      if (label) revision.labels.add(label);
       rows.push({
         ...m, id: rows.length, suite, source: run.source_commit, date: run.measured_at_utc,
-        iteration: revisions.get(run.source_commit), device,
+        iteration: revision.number, revisionLabels: revision.labels, device,
         environment: canonicalJson({machine, software}), caseKey: canonicalJson(m.case),
         configKey: canonicalJson(m.configuration)
       });
@@ -321,6 +326,9 @@ function openPopover(obs, px, py) {
   };
 
   addRow("Iteration", String(obs.iteration));
+  if (obs.revisionLabels.size) {
+    addRow(obs.revisionLabels.size === 1 ? "Label" : "Labels", [...obs.revisionLabels].join(" · "));
+  }
   for (const run of obs.repeats) {
     const time = run.date.replace("T", " ").replace(/Z$/, " UTC");
     addRow("Measured", obs.repeats.length > 1 ? time + " · " + formatMs(run.median_ms) : time);
@@ -393,7 +401,9 @@ function buildSeriesList(rows) {
   });
 }
 
-function drawHistoryPlot(seriesList, count) {
+function drawHistoryPlot(seriesList, revisions) {
+  const count = revisions.size;
+  const tagged = [...revisions.values()].filter(r => r.labels.size);
   const svg = $("plot-svg");
   const stage = $("plot-stage");
   svg.replaceChildren();
@@ -410,7 +420,7 @@ function drawHistoryPlot(seriesList, count) {
   const margin = {
     top: 18,
     right: 22,
-    bottom: 52,
+    bottom: tagged.length ? 70 : 52,
     left: Math.min(86, Math.max(54, 28 + maxYChars * 7.2))
   };
   const plotW = Math.max(160, width - margin.left - margin.right);
@@ -426,9 +436,9 @@ function drawHistoryPlot(seriesList, count) {
   const xMap = k => count === 1 ? margin.left + plotW / 2
     : margin.left + padX + (k - 1) * (plotW - 2 * padX) / (count - 1);
   const stride = Math.max(1, Math.ceil(count / Math.max(2, Math.floor(plotW / 55))));
-  const xTicks = [];
-  for (let k = 1; k <= count; k += stride) xTicks.push({pos: xMap(k), label: String(k)});
-  if ((count - 1) % stride) xTicks.push({pos: xMap(count), label: String(count)});
+  const ticks = new Set([count, ...tagged.map(r => r.number)]);
+  for (let k = 1; k <= count; k += stride) ticks.add(k);
+  const xTicks = [...ticks].sort((a, b) => a - b).map(k => ({pos: xMap(k), label: String(k)}));
 
   // Horizontal grid & Y axis
   const gridGroup = svgEl("g");
@@ -452,6 +462,19 @@ function drawHistoryPlot(seriesList, count) {
       lastRight = tick.pos + estW / 2;
     }
   }
+  // Keep annotations centered on their integer ticks, including between regular ticks.
+  tagged.forEach(({number, labels}, i) => {
+    const x = xMap(number);
+    const left = i ? (x + xMap(tagged[i - 1].number)) / 2 : 0;
+    const right = i + 1 < tagged.length ? (x + xMap(tagged[i + 1].number)) / 2 : width;
+    const halfWidth = Math.max(0, Math.min(x - left, right - x) - 2);
+    const text = [...labels].join(" · ");
+    const box = svgEl("foreignObject", {
+      x: x - halfWidth, y: margin.top + plotH + 24, width: 2 * halfWidth, height: 18
+    });
+    box.append(el("div", {class: "iteration-tag", title: text}, text));
+    xAxisGroup.append(box);
+  });
   svg.append(xAxisGroup);
 
   // Axis titles
@@ -555,10 +578,10 @@ function drawHistoryPlot(seriesList, count) {
 
 function renderPlot() {
   if (!lastPlotState) return;
-  const {seriesList, count} = lastPlotState;
+  const {seriesList, revisions} = lastPlotState;
   hideTooltip();
   renderLegend(seriesList);
-  drawHistoryPlot(seriesList, count);
+  drawHistoryPlot(seriesList, revisions);
 
   if (selectedObsId !== null) {
     const entry = renderedPoints.get(selectedObsId);
@@ -597,7 +620,7 @@ function render() {
   }
   const environment = rows.at(-1).environment;
   rows = rows.filter(r => r.environment === environment);
-  lastPlotState = {seriesList: buildSeriesList(rows), count: iterations.get(suite).size};
+  lastPlotState = {seriesList: buildSeriesList(rows), revisions: iterations.get(suite)};
   renderPlot();
 }
 

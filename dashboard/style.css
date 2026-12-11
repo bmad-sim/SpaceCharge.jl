@@ -209,6 +209,16 @@ a:focus-visible {
   font-variant-numeric: tabular-nums;
 }
 
+.iteration-tag {
+  color: var(--accent-deep);
+  font-size: 11.5px;
+  line-height: 16px;
+  text-align: center;
+  white-space: nowrap;
+  overflow: hidden;
+  text-overflow: ellipsis;
+}
+
 .axis-title {
   fill: var(--muted);
   font-size: 12px;

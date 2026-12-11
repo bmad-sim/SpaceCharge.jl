@@ -55,6 +55,10 @@ def load_run(path, perlmutter):
 
     summary = {key: run[key] for key in
                ("source_commit", "suite_commit", "measured_at_utc", "machine", "software")}
+    if "label" in run:
+        if not isinstance(run["label"], str):
+            raise ValueError("label must be a string")
+        summary["label"] = run["label"]
     if perlmutter:
         check_perlmutter(run)
         summary["reference_system"] = "NERSC Perlmutter"
