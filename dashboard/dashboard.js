@@ -117,13 +117,6 @@ function canonicalJson(val) {
   return JSON.stringify(val);
 }
 
-function medianOf(values) {
-  if (!values.length) return 0;
-  const sorted = [...values].sort((a, b) => a - b);
-  const mid = sorted.length >> 1;
-  return sorted.length % 2 ? sorted[mid] : (sorted[mid - 1] + sorted[mid]) / 2;
-}
-
 function formatMs(val, exact = false) {
   return (exact ? numExact : numShort).format(val) + " ms";
 }
@@ -329,10 +322,7 @@ function openPopover(obs, px, py) {
   if (obs.revisionLabels.size) {
     addRow(obs.revisionLabels.size === 1 ? "Label" : "Labels", [...obs.revisionLabels].join(" · "));
   }
-  for (const run of obs.repeats) {
-    const time = run.date.replace("T", " ").replace(/Z$/, " UTC");
-    addRow("Measured", obs.repeats.length > 1 ? time + " · " + formatMs(run.median_ms) : time);
-  }
+  addRow("Measured", obs.date.replace("T", " ").replace(/Z$/, " UTC"));
   for (const [label, sha] of [["Commit", obs.source], ["Suite", obs.suite]]) {
     if (sha) addRow(label, el("a", {href: COMMIT_BASE + sha, class: "mono", text: shortHash(sha, 9)}));
   }
@@ -384,16 +374,11 @@ function buildSeriesList(rows) {
     if (row.configKey !== latestConfig.get(method)) continue;
     const label = method ? method + " · " + row.precision : row.precision;
     if (!series.has(label)) series.set(label, new Map());
-    const byRevision = series.get(label);
-    if (!byRevision.has(row.source)) byRevision.set(row.source, []);
-    byRevision.get(row.source).push(row);
+    // Rows follow submission order; a repeat supplies the latest observation for that revision.
+    series.get(label).set(row.source, row);
   }
   return [...series.keys()].sort().map((label, index) => {
-    const byRevision = series.get(label);
-    const points = [...byRevision.values()].map(repeats => ({
-      ...repeats[0], repeats,
-      median_ms: medianOf(repeats.map(r => r.median_ms))
-    })).sort((a, b) => a.iteration - b.iteration);
+    const points = [...series.get(label).values()].sort((a, b) => a.iteration - b.iteration);
     const {configuration, precision} = points[0];
     const style = (configuration.field_method === "potential_fd" ? 2 : 0) + (precision === "Float64" ? 1 : 0);
     return {label, index, points, color: PALETTE[style], shape: SHAPES[style],
